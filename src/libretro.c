@@ -727,13 +727,14 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
       "fuse_speaker_type",
       "Speaker Type",
       NULL,
-      NULL,
+      "How the speaker shapes the sound. 'automatic' picks what the model had: the beeper for the 16K/48K and Timex machines, a TV speaker for the others (and whenever a Currah uSpeech is fitted).",
       NULL,
       "audio",
       {
          { "tv speaker", NULL },
          { "beeper", NULL },
          { "unfiltered", NULL },
+         { "automatic", NULL },
          { NULL, NULL }
       },
       "tv speaker"
@@ -777,7 +778,7 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
       "fuse_uspeech",
       "Currah uSpeech",
       NULL,
-      "Emulate the Currah uSpeech allophone speech synthesiser. Requires two ROM images the core cannot distribute, 'uspeech.rom' and 'sp0256-al2.bin', placed in the frontend's system directory; without them the option has no effect. Changing this resets the machine.",
+      "Emulate the Currah uSpeech allophone speech synthesiser. Requires two ROM images the core cannot distribute, 'uspeech.rom' and 'sp0256-al2.bin' (or 'sp0256-al2.rom'), placed in the frontend's system directory; without them the option has no effect. Changing this resets the machine.",
       NULL,
       "audio",
       { CORE_OPTION_VALUE_LIST_ENABLED_DISABLED },
@@ -1047,7 +1048,7 @@ static const struct retro_variable core_vars[] =
    { "fuse_auto_load", "Tape Auto Load; enabled|disabled" },
    { "fuse_fast_load", "Tape Fast Load; enabled|disabled" },
    { "fuse_load_sound", "Tape Load Sound; enabled|disabled" },
-   { "fuse_speaker_type", "Speaker Type; tv speaker|beeper|unfiltered" },
+   { "fuse_speaker_type", "Speaker Type; tv speaker|beeper|unfiltered|automatic" },
    { "fuse_ay_stereo_separation", "AY Stereo Separation; none|acb|abc" },
    { "fuse_turbosound", "TurboSound (2x AY-8910); disabled|enabled" },
    { "fuse_issue2", "Issue 2 Keyboard; disabled|enabled" },
@@ -1258,7 +1259,7 @@ int update_variables(int force)
          libspectrum_free((void*)settings_current.speaker_type);
       }
 
-      settings_current.speaker_type = utils_safe_strdup(option == 1 ? "Beeper" : option == 2 ? "Unfiltered" : "TV speaker");
+      settings_current.speaker_type = utils_safe_strdup(option == 1 ? "Beeper" : option == 2 ? "Unfiltered" : option == 3 ? "Automatic" : "TV speaker");
 
       if (opt_speaker_type != -1 && opt_speaker_type != option)
          sound_needs_reinit = 1;

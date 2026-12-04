@@ -22,7 +22,8 @@
 */
 
 /* Extracted verbatim from fuse/ui/widget/options.c (generated there by
-   options.pl from options.dat) when the widget UI was removed: these
+   ui/widget/options.pl from ui/options.dat; take them from Fuse 1.10.1's
+   when updating Fuse) when the widget UI was removed: these
    option_enumerate_*() mappings are consumed by the emulation proper -
    sound.c for the speaker type and AY stereo separation, the disk
    peripherals and +3 for the drive types, uimedia.c for disk merging -
@@ -64,6 +65,7 @@ option_enumerate_sound_stereo_ay( void ) {
 }
 
 static const char * const widget_speaker_type_combo[] = {
+  "Automatic",
   "TV speaker",
   "Beeper",
   "Unfiltered",
@@ -229,3 +231,4 @@ option_enumerate_diskoptions_disk_try_merge( void ) {
 				 settings_current.disk_try_merge,
 				 1 );
 }
+

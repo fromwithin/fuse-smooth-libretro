@@ -37,7 +37,7 @@ The core options available on the frontend are:
 * Hide video border (enabled|disabled): Hides the video border, making the game occupy the entire screen area
 * Tape Fast Load (enabled|disabled): Instantly loads tape files if enabled, or disabled it to see the moving horizontal lines in the video border while the game loads
 * Tape Load Sound (enabled|disabled): Outputs the tape sound if fast load is disabled
-* Speaker Type (tv speaker|beeper|unfiltered): Applies an audio filter (libretro should allow for audio filters on the frontend)
+* Speaker Type (tv speaker|beeper|unfiltered|automatic): Applies an audio filter (libretro should allow for audio filters on the frontend). Automatic picks what the model had: the beeper for the 16K/48K and Timex machines, a TV speaker for the others
 * AY Stereo Separation (none|acb|abc): The AY sound chip stereo separation (whatever it is)
 * TurboSound (disabled|enabled): Emulates a second AY-8910 chip (classic NedoPC protocol), giving 6 sound channels instead of 3. Only used by software written for it
 * Transparent Keyboard Overlay (enabled|disabled): If the keyboard overlay is transparent or opaque

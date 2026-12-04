@@ -23,6 +23,12 @@ int settings_init(int *first_arg, int argc, char **argv)
    settings_current.sound_load = 1;
    
    settings_current.joy_kempston = 1;
+
+   /* The core has always documented the SP0256 ROM as "sp0256-al2.bin";
+      Fuse 1.10.1 names it "sp0256-al2.rom". uspeech.c tries the current
+      setting and then the default, so this finds either. */
+   libspectrum_free(settings_current.rom_sp0256);
+   settings_current.rom_sp0256 = utils_safe_strdup("sp0256-al2.bin");
    /* settings_current.fuller is deliberately left at Fuse's default of 0 and
       driven by the fuse_fuller_box core option from update_variables() below.
       Forcing it on here left the Fuller Box AY permanently decoded at ports
