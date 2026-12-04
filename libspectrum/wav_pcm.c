@@ -20,6 +20,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <streams/file_stream.h>
+
 #include "internals.h"
 #include "wav_internals.h"
 
@@ -41,7 +43,7 @@ enum {
 };
 
 struct libspectrum_wav_reader {
-  FILE *file;
+  RFILE *file;
   size_t remaining;
   unsigned channels, bytes;
 };
@@ -61,18 +63,18 @@ wav_error( libspectrum_error error, const char *message )
 }
 
 static libspectrum_error
-wav_riff_end( FILE *file, uint64_t *end )
+wav_riff_end( RFILE *file, uint64_t *end )
 {
   libspectrum_byte h[WAV_RIFF_HEADER_SIZE];
   long file_size;
 
-  if( fseek( file, 0, SEEK_END ) || ( file_size = ftell( file ) ) < 0 ||
-      fseek( file, 0, SEEK_SET ) ) {
+  if( filestream_seek( file, 0, RETRO_VFS_SEEK_POSITION_END ) < 0 || ( file_size = filestream_tell( file ) ) < 0 ||
+      filestream_seek( file, 0, RETRO_VFS_SEEK_POSITION_START ) < 0 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_LOGIC,
                             "WAV: failed to seek file: %s", strerror( errno ) );
     return LIBSPECTRUM_ERROR_LOGIC;
   }
-  if( fread( h, 1, sizeof( h ), file ) != sizeof( h ) )
+  if( filestream_read( file, h, sizeof( h ) ) != sizeof( h ) )
     return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "truncated RIFF header" );
   if( memcmp( h, WAV_SIGNATURE_RIFF, WAV_CHUNK_ID_SIZE ) ||
       memcmp( h + WAV_CHUNK_HEADER_SIZE, WAV_SIGNATURE_WAVE,
@@ -116,7 +118,7 @@ wav_extensible_pcm( const libspectrum_byte *format_data, libspectrum_dword size,
 }
 
 static libspectrum_error
-wav_read_format( FILE *file, libspectrum_dword size, struct wav_info *info )
+wav_read_format( RFILE *file, libspectrum_dword size, struct wav_info *info )
 {
   libspectrum_byte h[WAV_EXTENSIBLE_FORMAT_SIZE];
   const libspectrum_byte *ptr = h;
@@ -124,7 +126,7 @@ wav_read_format( FILE *file, libspectrum_dword size, struct wav_info *info )
   unsigned bits, format;
   libspectrum_error error;
 
-  if( size < WAV_PCM_FORMAT_SIZE || fread( h, 1, count, file ) != count )
+  if( size < WAV_PCM_FORMAT_SIZE || filestream_read( file, h, count ) != count )
     return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "short or truncated fmt chunk" );
   format = libspectrum_read_word( &ptr );
   info->channels = libspectrum_read_word( &ptr );
@@ -150,15 +152,15 @@ wav_read_format( FILE *file, libspectrum_dword size, struct wav_info *info )
 }
 
 static libspectrum_error
-wav_read_chunk_header( FILE *file, uint64_t pos, uint64_t end,
+wav_read_chunk_header( RFILE *file, uint64_t pos, uint64_t end,
                        libspectrum_byte *header, libspectrum_dword *size,
                        uint64_t *next )
 {
   if( end - pos < WAV_CHUNK_HEADER_SIZE )
     return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "truncated chunk header" );
-  if( pos > LONG_MAX || fseek( file, (long)pos, SEEK_SET ) )
+  if( pos > LONG_MAX || filestream_seek( file, (long)pos, RETRO_VFS_SEEK_POSITION_START ) < 0 )
     return wav_error( LIBSPECTRUM_ERROR_LOGIC, "cannot seek to chunk header" );
-  if( fread( header, 1, WAV_CHUNK_HEADER_SIZE, file ) != WAV_CHUNK_HEADER_SIZE )
+  if( filestream_read( file, header, WAV_CHUNK_HEADER_SIZE ) != WAV_CHUNK_HEADER_SIZE )
     return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "cannot read chunk header" );
   *size = libspectrum_read_dword_le( header + WAV_CHUNK_ID_SIZE );
   /* RIFF chunks are padded to an even byte boundary. */
@@ -170,7 +172,7 @@ wav_read_chunk_header( FILE *file, uint64_t pos, uint64_t end,
 }
 
 static libspectrum_error
-wav_scan_chunks( FILE *file, uint64_t end, struct wav_info *info )
+wav_scan_chunks( RFILE *file, uint64_t end, struct wav_info *info )
 {
   libspectrum_byte h[WAV_CHUNK_HEADER_SIZE];
   libspectrum_dword size;
@@ -202,7 +204,7 @@ wav_scan_chunks( FILE *file, uint64_t end, struct wav_info *info )
 }
 
 static libspectrum_error
-wav_prepare_data( FILE *file, const struct wav_info *info )
+wav_prepare_data( RFILE *file, const struct wav_info *info )
 {
   if( info->data_size % info->align )
     return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "data contains a partial frame" );
@@ -218,7 +220,7 @@ wav_prepare_data( FILE *file, const struct wav_info *info )
     return wav_error( LIBSPECTRUM_ERROR_INVALID,
                       "sample rate exceeds host limits" );
 #endif
-  if( fseek( file, info->data_offset, SEEK_SET ) )
+  if( filestream_seek( file, info->data_offset, RETRO_VFS_SEEK_POSITION_START ) < 0 )
     return wav_error( LIBSPECTRUM_ERROR_LOGIC, "cannot seek to audio data" );
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -227,14 +229,14 @@ libspectrum_error
 internal_wav_open( libspectrum_wav_reader **reader, const char *filename,
                    size_t *sample_rate, size_t *frame_count )
 {
-  FILE *file;
+  RFILE *file;
   uint64_t end;
   struct wav_info info = { 0 };
   libspectrum_wav_reader *state;
   libspectrum_error error;
 
   *reader = NULL;
-  file = fopen( filename, "rb" );
+  file = filestream_open( filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE );
   if( !file ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_LOGIC, "WAV: %s: %s",
                             filename, strerror( errno ) );
@@ -244,7 +246,7 @@ internal_wav_open( libspectrum_wav_reader **reader, const char *filename,
   if( !error ) error = wav_scan_chunks( file, end, &info );
   if( !error ) error = wav_prepare_data( file, &info );
   if( error ) {
-    fclose( file );
+    filestream_close( file );
     return error;
   }
   state = libspectrum_new( libspectrum_wav_reader, 1 );
@@ -293,7 +295,7 @@ wav_read_frame( libspectrum_wav_reader *reader,
   int64_t sum = 0;
 
   for( unsigned c = 0; c < reader->channels; c++ ) {
-    if( fread( raw, 1, reader->bytes, reader->file ) != reader->bytes )
+    if( filestream_read( reader->file, raw, reader->bytes ) != reader->bytes )
       return wav_error( LIBSPECTRUM_ERROR_CORRUPT, "truncated audio frame" );
     sum += wav_decode_sample( raw, reader->bytes );
   }
@@ -323,7 +325,7 @@ void
 internal_wav_close( libspectrum_wav_reader *reader )
 {
   if( !reader ) return;
-  if( fclose( reader->file ) )
+  if( filestream_close( reader->file ) )
     libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
                             "WAV: failed to close file: %s", strerror( errno ) );
   libspectrum_free( reader );

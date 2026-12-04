@@ -185,7 +185,7 @@ const libspectrum_word libspectrum_rzx_repeat_frame = 0xffff;
 static void
 block_alloc( rzx_block_t **block, libspectrum_rzx_block_id type )
 {
-  *block = libspectrum_new( rzx_block_t, 1 );
+  *block = libspectrum_new0( rzx_block_t, 1 );
   (*block)->type = type;
 }
 
@@ -202,9 +202,12 @@ block_free( rzx_block_t *block )
 
   case LIBSPECTRUM_RZX_INPUT_BLOCK:
     input = &( block->types.input );
-    for( i = 0; i < input->count; i++ )
-      if( !input->frames[i].repeat_last ) libspectrum_free( input->frames[i].in_bytes );
-    libspectrum_free( input->frames );
+    if( input->frames ) {
+      for( i = 0; i < input->count; i++ )
+        if( !input->frames[i].repeat_last )
+          libspectrum_free( input->frames[i].in_bytes );
+      libspectrum_free( input->frames );
+    }
     libspectrum_free( block );
     return LIBSPECTRUM_ERROR_NONE;
 
@@ -928,7 +931,18 @@ rzx_read_snapshot( libspectrum_rzx *rzx, const libspectrum_byte **ptr,
 
   blocklength = libspectrum_read_dword( ptr );
 
-  if( end - (*ptr) < (ptrdiff_t)blocklength - 5 ) {
+  /* Both skips below advance by blocklength - 9, so 9 is the real
+     minimum; a shorter value wraps in size_t and rewinds ptr. */
+  if( blocklength < 9 ) {
+    libspectrum_print_error(
+      LIBSPECTRUM_ERROR_CORRUPT,
+      "rzx_read_snapshot: block length %lu less than the minimum 9 bytes",
+      (unsigned long)blocklength
+    );
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  }
+
+  if( end - (*ptr) < (ptrdiff_t)( blocklength - 5 ) ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			     "rzx_read_snapshot: not enough data in buffer" );
     return LIBSPECTRUM_ERROR_CORRUPT;
@@ -1068,7 +1082,7 @@ rzx_read_input( libspectrum_rzx *rzx,
                              "rzx_read_input: block length %lu less than the "
                              "minimum 18 bytes",
                              (unsigned long)blocklength );
-    libspectrum_free( rzx_block );
+    block_free( rzx_block );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
   block->count = libspectrum_read_dword( ptr );
@@ -1076,9 +1090,10 @@ rzx_read_input( libspectrum_rzx *rzx,
   /* Frame size is undefined, so just skip it */
   (*ptr)++;
 
-  /* Allocate memory for the frames */
-  block->frames = libspectrum_new( libspectrum_rzx_frame_t, block->count );
-  block->allocated = block->count;
+  /* The frames are allocated by rzx_read_frames(), which can bound
+     block->count against the data actually available; count comes
+     straight from the file and allocating on it unchecked asks
+     libspectrum_malloc() for gigabytes, which aborts the process. */
 
   /* Fetch the T-state counter and the flags */
   block->tstates = libspectrum_read_dword( ptr );
@@ -1093,7 +1108,7 @@ rzx_read_input( libspectrum_rzx *rzx,
   if( end - (*ptr) < (ptrdiff_t)blocklength ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
                              "rzx_read_input: not enough data in buffer" );
-    libspectrum_free( rzx_block );
+    block_free( rzx_block );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
@@ -1115,7 +1130,7 @@ rzx_read_input( libspectrum_rzx *rzx,
     data_ptr = data;
 
     error = rzx_read_frames( block, &data_ptr, data + data_length );
-    if( error ) { libspectrum_free( rzx_block ); libspectrum_free( data ); return error; }
+    if( error ) { block_free( rzx_block ); libspectrum_free( data ); return error; }
 
     libspectrum_free( data );
 
@@ -1123,7 +1138,7 @@ rzx_read_input( libspectrum_rzx *rzx,
 
     libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
                              "rzx_read_input: zlib needed for decompression" );
-    libspectrum_free( rzx_block );
+    block_free( rzx_block );
     return LIBSPECTRUM_ERROR_UNKNOWN;
 
 #endif				/* #ifdef HAVE_ZLIB_H */
@@ -1133,7 +1148,7 @@ rzx_read_input( libspectrum_rzx *rzx,
     const libspectrum_byte *block_end = *ptr + blocklength;
 
     error = rzx_read_frames( block, ptr, block_end );
-    if( error ) { libspectrum_free( rzx_block ); return error; }
+    if( error ) { block_free( rzx_block ); return error; }
 
     *ptr = block_end;
   }
@@ -1147,7 +1162,26 @@ static libspectrum_error
 rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
 		 const libspectrum_byte *end )
 {
-  size_t i, j;
+  size_t i;
+
+  /* Every frame occupies at least four bytes (the instruction and IN
+     counts), so a count larger than the remaining data can describe is
+     corrupt. Check before allocating: block->count is read straight from
+     the file, and an unchecked value asks libspectrum_malloc() for
+     gigabytes - which aborts the whole process rather than failing the
+     load. */
+  if( block->count > (size_t)( end - (*ptr) ) / 4 ) {
+    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
+                             "rzx_read_frames: %lu frames is more than the "
+                             "block can hold",
+                             (unsigned long)block->count );
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  }
+
+  /* Zeroed, so every in_bytes starts NULL and block_free() can clean up
+     after a partial read without freeing uninitialised pointers. */
+  block->frames = libspectrum_new0( libspectrum_rzx_frame_t, block->count );
+  block->allocated = block->count;
 
   /* And read in the frames */
   for( i=0; i < block->count; i++ ) {
@@ -1156,9 +1190,6 @@ rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
     if( end - (*ptr) < 4 ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			       "rzx_read_frames: not enough data in buffer" );
-      for( j=0; j<i; j++ ) {
-	if( !block->frames[j].repeat_last ) libspectrum_free( block->frames[j].in_bytes );
-      }
       return LIBSPECTRUM_ERROR_CORRUPT;
     }
 
@@ -1175,9 +1206,6 @@ rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
     if( end - (*ptr) < (ptrdiff_t)block->frames[i].count ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			       "rzx_read_frames: not enough data in buffer" );
-      for( j=0; j<i; j++ ) {
-	if( !block->frames[j].repeat_last ) libspectrum_free( block->frames[j].in_bytes );
-      }
       return LIBSPECTRUM_ERROR_CORRUPT;
     }
 

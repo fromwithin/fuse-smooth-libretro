@@ -34,6 +34,9 @@
 /* Define to 1 if you have the <stdint.h> header file. */
 #define HAVE_STDINT_H 1
 
+/* Define to 1 if you have the <stdio.h> header file. */
+#define HAVE_STDIO_H 1
+
 /* Define to 1 if you have the <stdlib.h> header file. */
 #define HAVE_STDLIB_H 1
 
@@ -71,10 +74,10 @@
 /* #undef HAVE__STRNICMP */
 
 /* Define copyright of libspectrum */
-#define LIBSPECTRUM_COPYRIGHT "(c) 1999-2021 Philip Kendall and others"
+#define LIBSPECTRUM_COPYRIGHT "(c) 1999-2026 Philip Kendall and others"
 
 /* Define version information for win32 dll library */
-#define LIBSPECTRUM_RC_VERSION 1,5,0,0
+#define LIBSPECTRUM_RC_VERSION 1,8,0,0
 
 /* Define to the sub-directory where libtool stores uninstalled libraries. */
 #define LT_OBJDIR ".libs/"
@@ -89,7 +92,7 @@
 #define PACKAGE_NAME "libspectrum"
 
 /* Define to the full name and version of this package. */
-#define PACKAGE_STRING "libspectrum 1.5.0"
+#define PACKAGE_STRING "libspectrum 1.8.0"
 
 /* Define to the one symbol short name of this package. */
 #define PACKAGE_TARNAME "libspectrum"
@@ -98,13 +101,16 @@
 #define PACKAGE_URL "http://fuse-emulator.sourceforge.net/libspectrum.php"
 
 /* Define to the version of this package. */
-#define PACKAGE_VERSION "1.5.0"
+#define PACKAGE_VERSION "1.8.0"
 
 /* Define to 1 if you have the ANSI C header files. */
 #define STDC_HEADERS 1
 
 /* Version number of package */
-#define VERSION "1.5.0"
+#define VERSION "1.8.0"
+
+/* Read .wav tapes with libspectrum's own PCM reader (wav_pcm.c) */
+#define WAV_INTERNAL_PCM 1
 
 /* Exclude rarely used stuff from Windows headers <windows.h> */
 #define WIN32_LEAN_AND_MEAN /**/

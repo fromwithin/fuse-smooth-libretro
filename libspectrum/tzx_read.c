@@ -593,7 +593,8 @@ tzx_read_generalised_data( libspectrum_tape *tape,
 {
   libspectrum_tape_block *block;
   libspectrum_dword length, symbol_count, data_count;
-  libspectrum_word symbol_count2;
+  libspectrum_qword data_bits;
+  libspectrum_word symbol_count2, symbols_in_table;
   libspectrum_error error;
   libspectrum_tape_generalised_data_symbol_table *table;
   libspectrum_byte *symbols, *data;
@@ -649,7 +650,7 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   error = libspectrum_tape_block_read_symbol_table( table, ptr, length );
   if( error ) { libspectrum_tape_block_free( block ); return error; }
 
-  length -= ptr2 - *ptr;
+  length -= *ptr - ptr2;
 
   symbol_count = libspectrum_tape_generalised_data_symbol_table_symbols_in_block( table );
 
@@ -663,9 +664,24 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   symbols = libspectrum_new( libspectrum_byte, symbol_count );
   repeats = libspectrum_new( libspectrum_word, symbol_count );
 
+  symbols_in_table =
+    libspectrum_tape_generalised_data_symbol_table_symbols_in_table( table );
+
   for( i = 0; i < symbol_count; i++ ) {
     symbols[ i ] = **ptr; (*ptr)++;
     repeats[ i ] = (*ptr)[0] + 0x100 * (*ptr)[1]; (*ptr) += 2;
+
+    /* Each PRLE entry selects an entry in the pilot alphabet */
+    if( symbols[ i ] >= symbols_in_table ) {
+      int bad = symbols[ i ];
+      libspectrum_free( symbols );
+      libspectrum_free( repeats );
+      libspectrum_tape_block_free( block );
+      libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
+			       "%s: pilot symbol %d outside alphabet",
+			       __func__, bad );
+      return LIBSPECTRUM_ERROR_CORRUPT;
+    }
   }
 
   libspectrum_tape_block_set_pilot_symbols( block, symbols );
@@ -676,9 +692,10 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   ptr2 = *ptr;
 
   table = libspectrum_tape_block_data_table( block );
-  libspectrum_tape_block_read_symbol_table( table, ptr, length );
+  error = libspectrum_tape_block_read_symbol_table( table, ptr, length );
+  if( error ) { libspectrum_tape_block_free( block ); return error; }
 
-  length -= ptr2 - *ptr;
+  length -= *ptr - ptr2;
 
   symbol_count2 = libspectrum_tape_generalised_data_symbol_table_symbols_in_table( table );
 
@@ -689,18 +706,23 @@ tzx_read_generalised_data( libspectrum_tape *tape,
 
   symbol_count = libspectrum_tape_generalised_data_symbol_table_symbols_in_block( table );
 
-  data_count = ( ( bits_per_symbol * symbol_count ) + 7 ) / 8;
-  data_size = data_count * sizeof( *data );
+  /* bits_per_symbol * symbol_count is evaluated in 32 bits and wraps for a
+     large TOTD, which would leave a short (or empty) buffer behind a state
+     machine that still intends to read symbol_count symbols out of it.
+     Compute in 64 bits and require the whole stream to be inside the block. */
+  data_bits = (libspectrum_qword) bits_per_symbol * symbol_count;
 
-  data = libspectrum_new( libspectrum_byte, data_size );
-
-  if( (size_t)(end - (*ptr)) < data_size ) {
-    libspectrum_free( data );
+  if( ( data_bits + 7 ) / 8 > length ) {
     libspectrum_tape_block_free( block );
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			     "%s: data extends beyond end of block", __func__ );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
+
+  data_count = (libspectrum_dword) ( ( data_bits + 7 ) / 8 );
+  data_size = data_count * sizeof( *data );
+
+  data = libspectrum_new( libspectrum_byte, data_size );
 
   memcpy( data, *ptr, data_count * sizeof( *data ) );
   *ptr += data_count;

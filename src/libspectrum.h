@@ -1,5 +1,5 @@
 /* libspectrum.h: the library for dealing with ZX Spectrum emulator files
-   Copyright (c) 2001-2018 Philip Kendall, Darren Salt, Fredrick Meunier
+   Copyright (c) 2001-2023 Philip Kendall, Darren Salt, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -51,6 +51,8 @@ extern "C" {
 
 #endif				/* #ifndef WIN32_LEAN_AND_MEAN */
 
+/* fuse-libretro: libspectrum is compiled into the core rather than linked
+   from a DLL, so it must never be declared dllimport */
 #define LIBSPECTRUM_EXPORTS 1
 
 #ifdef LIBSPECTRUM_EXPORTS
@@ -295,6 +297,8 @@ typedef enum libspectrum_error {
   LIBSPECTRUM_ERROR_SIGNATURE,
   LIBSPECTRUM_ERROR_SLT,	/* .slt data found at end of a .z80 file */
   LIBSPECTRUM_ERROR_INVALID,	/* Invalid parameter supplied */
+  LIBSPECTRUM_ERROR_MISSING_ZLIB, /* Missing or not used zlib.h */
+  LIBSPECTRUM_ERROR_LIMIT,	/* Resource limit exceeded */
 
   LIBSPECTRUM_ERROR_LOGIC = -1,
 
@@ -318,6 +322,12 @@ libspectrum_zlib_compress( const libspectrum_byte *data, size_t length,
 
 /* we support files compressed with bz2 */
 #define	LIBSPECTRUM_SUPPORTS_BZ2_COMPRESSION	(1)
+
+
+/* we support wav files */
+/* LIBSPECTRUM_SUPPORTS_AUDIOFILE is deprecated; use LIBSPECTRUM_SUPPORTS_WAV instead. */
+#define	LIBSPECTRUM_SUPPORTS_AUDIOFILE	(1)
+#define	LIBSPECTRUM_SUPPORTS_WAV	(1)
 
 
 /* Initialisation */
@@ -468,13 +478,15 @@ typedef enum libspectrum_id_t {
 
   LIBSPECTRUM_ID_SCREEN_SCR,		/* .scr screen file */
 
-  /* Below here, present only in this build */
-
-  LIBSPECTRUM_ID_DISK_IPF,		/* .ipf SPS/CAPS disk image */
-
   /* Below here, present only in 1.4.0 and later */
 
   LIBSPECTRUM_ID_SCREEN_MLT,		/* .mlt screen file */
+
+  /* Below here, present only in FUTURE version */
+  LIBSPECTRUM_ID_SNAPSHOT_DSNAP,		/* .S snapshot (D40/D80) */
+
+  /* Below here, present only in fuse-libretro */
+  LIBSPECTRUM_ID_DISK_IPF,		/* .ipf SPS/CAPS disk image */
 
 } libspectrum_id_t;
 
@@ -589,6 +601,54 @@ LIBSPECTRUM_API libspectrum_error
 libspectrum_identify_class( libspectrum_class_t *libspectrum_class,
                             libspectrum_id_t type );
 
+/* A loaded file whose name, data and identification all describe the same
+   (recursively uncompressed) layer. */
+typedef enum libspectrum_file_storage {
+  LIBSPECTRUM_FILE_STORAGE_NONE,
+  LIBSPECTRUM_FILE_STORAGE_PATH,
+  LIBSPECTRUM_FILE_STORAGE_BUFFER
+} libspectrum_file_storage;
+
+typedef struct libspectrum_file {
+  char *filename;
+  libspectrum_byte *buffer;
+  size_t length;
+  libspectrum_id_t type;
+  libspectrum_class_t file_class;
+  libspectrum_file_storage storage;
+} libspectrum_file;
+
+LIBSPECTRUM_API void libspectrum_file_init( libspectrum_file *file );
+LIBSPECTRUM_API void libspectrum_file_clear( libspectrum_file *file );
+LIBSPECTRUM_API libspectrum_file* libspectrum_file_alloc( void );
+LIBSPECTRUM_API void libspectrum_file_free( libspectrum_file *file );
+
+LIBSPECTRUM_API libspectrum_error
+libspectrum_file_open( libspectrum_file *file, const char *filename );
+
+LIBSPECTRUM_API libspectrum_error
+libspectrum_file_read_data( libspectrum_file *file, const char *filename,
+                            const libspectrum_byte *buffer, size_t length );
+
+/* Take ownership of buffer immediately, including on failure. The filename is
+   always copied. */
+LIBSPECTRUM_API libspectrum_error
+libspectrum_file_take_data( libspectrum_file *file, const char *filename,
+                            libspectrum_byte *buffer, size_t length );
+
+LIBSPECTRUM_API const char*
+libspectrum_file_name( const libspectrum_file *file );
+LIBSPECTRUM_API const libspectrum_byte*
+libspectrum_file_data( const libspectrum_file *file );
+LIBSPECTRUM_API size_t
+libspectrum_file_size( const libspectrum_file *file );
+LIBSPECTRUM_API libspectrum_id_t
+libspectrum_file_type( const libspectrum_file *file );
+LIBSPECTRUM_API libspectrum_class_t
+libspectrum_file_class( const libspectrum_file *file );
+LIBSPECTRUM_API libspectrum_file_storage
+libspectrum_file_get_storage( const libspectrum_file *file );
+
 /* Different Spectrum variants and their capabilities */
 
 /* The machine types we can handle */
@@ -663,6 +723,8 @@ LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY; /* Pentagon 512 memory paging */
 extern LIBSPECTRUM_API const int
 LIBSPECTRUM_MACHINE_CAPABILITY_PENT1024_MEMORY;
 					      /* Pentagon 1024 memory paging */
+extern LIBSPECTRUM_API const int
+LIBSPECTRUM_MACHINE_CAPABILITY_BEEPER;                    /* Beeper sound */
 
 /* Get the capabilities of a machine */
 LIBSPECTRUM_API int libspectrum_machine_capabilities( libspectrum_machine type );
@@ -708,39 +770,42 @@ libspectrum_creator_alloc( void );
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_free( libspectrum_creator *creator );
 
+/* Program names are UTF-8, limited to 31 bytes at a character boundary.
+   SZX writes UTF-8; RZX export transliterates to ASCII with '?' fallback.
+   Custom creator data is binary and remains unchanged. */
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_set_program( libspectrum_creator *creator,
 				 const char *program );
 LIBSPECTRUM_API const char *
-libspectrum_creator_program( libspectrum_creator *creator );
+libspectrum_creator_program( const libspectrum_creator *creator );
 
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_set_major( libspectrum_creator *creator,
 			       libspectrum_word major );
 LIBSPECTRUM_API libspectrum_word
-libspectrum_creator_major( libspectrum_creator *creator );
+libspectrum_creator_major( const libspectrum_creator *creator );
 
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_set_minor( libspectrum_creator *creator,
 			       libspectrum_word minor );
 LIBSPECTRUM_API libspectrum_word
-libspectrum_creator_minor( libspectrum_creator *creator );
+libspectrum_creator_minor( const libspectrum_creator *creator );
 
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_set_competition_code( libspectrum_creator *creator,
 					  libspectrum_dword competition_code );
 LIBSPECTRUM_API libspectrum_dword
-libspectrum_creator_competition_code( libspectrum_creator *creator );
+libspectrum_creator_competition_code( const libspectrum_creator *creator );
 
 LIBSPECTRUM_API libspectrum_error
 libspectrum_creator_set_custom( libspectrum_creator *creator,
 				libspectrum_byte *data, size_t length );
 
 LIBSPECTRUM_API libspectrum_byte *
-libspectrum_creator_custom( libspectrum_creator *creator );
+libspectrum_creator_custom( const libspectrum_creator *creator );
 
 LIBSPECTRUM_API size_t
-libspectrum_creator_custom_length( libspectrum_creator *creator );
+libspectrum_creator_custom_length( const libspectrum_creator *creator );
 
 /*
  * Snap handling routines
@@ -873,7 +938,6 @@ LIBSPECTRUM_API libspectrum_byte libspectrum_snap_out_ay_registerport( libspectr
 LIBSPECTRUM_API void libspectrum_snap_set_out_ay_registerport( libspectrum_snap *snap, libspectrum_byte out_ay_registerport );
 LIBSPECTRUM_API libspectrum_byte libspectrum_snap_ay_registers( libspectrum_snap *snap, int idx );
 LIBSPECTRUM_API void libspectrum_snap_set_ay_registers( libspectrum_snap *snap, int idx, libspectrum_byte ay_registers );
-/* TurboSound: second AY-3-8912 chip (fuse-libretro only) */
 LIBSPECTRUM_API int libspectrum_snap_turbosound_active( libspectrum_snap *snap );
 LIBSPECTRUM_API void libspectrum_snap_set_turbosound_active( libspectrum_snap *snap, int turbosound_active );
 LIBSPECTRUM_API libspectrum_byte libspectrum_snap_out_ay2_registerport( libspectrum_snap *snap );
@@ -1110,16 +1174,16 @@ LIBSPECTRUM_API int libspectrum_snap_usource_active( libspectrum_snap *snap );
 LIBSPECTRUM_API void libspectrum_snap_set_usource_active( libspectrum_snap *snap, int usource_active );
 LIBSPECTRUM_API int libspectrum_snap_usource_paged( libspectrum_snap *snap );
 LIBSPECTRUM_API void libspectrum_snap_set_usource_paged( libspectrum_snap *snap, int usource_paged );
-LIBSPECTRUM_API int libspectrum_snap_uspeech_active( libspectrum_snap *snap );
-LIBSPECTRUM_API void libspectrum_snap_set_uspeech_active( libspectrum_snap *snap, int uspeech_active );
-LIBSPECTRUM_API int libspectrum_snap_uspeech_paged( libspectrum_snap *snap );
-LIBSPECTRUM_API void libspectrum_snap_set_uspeech_paged( libspectrum_snap *snap, int uspeech_paged );
 LIBSPECTRUM_API int libspectrum_snap_usource_custom_rom( libspectrum_snap *snap );
 LIBSPECTRUM_API void libspectrum_snap_set_usource_custom_rom( libspectrum_snap *snap, int usource_custom_rom );
 LIBSPECTRUM_API libspectrum_byte * libspectrum_snap_usource_rom( libspectrum_snap *snap, int idx );
 LIBSPECTRUM_API void libspectrum_snap_set_usource_rom( libspectrum_snap *snap, int idx, libspectrum_byte* usource_rom );
 LIBSPECTRUM_API size_t libspectrum_snap_usource_rom_length( libspectrum_snap *snap, int idx );
 LIBSPECTRUM_API void libspectrum_snap_set_usource_rom_length( libspectrum_snap *snap, int idx, size_t usource_rom_length );
+LIBSPECTRUM_API int libspectrum_snap_uspeech_active( libspectrum_snap *snap );
+LIBSPECTRUM_API void libspectrum_snap_set_uspeech_active( libspectrum_snap *snap, int uspeech_active );
+LIBSPECTRUM_API int libspectrum_snap_uspeech_paged( libspectrum_snap *snap );
+LIBSPECTRUM_API void libspectrum_snap_set_uspeech_paged( libspectrum_snap *snap, int uspeech_paged );
 LIBSPECTRUM_API int libspectrum_snap_disciple_active( libspectrum_snap *snap );
 LIBSPECTRUM_API void libspectrum_snap_set_disciple_active( libspectrum_snap *snap, int disciple_active );
 LIBSPECTRUM_API int libspectrum_snap_disciple_paged( libspectrum_snap *snap );
@@ -1228,6 +1292,7 @@ typedef enum libspectrum_tape_type {
   LIBSPECTRUM_TAPE_BLOCK_PULSES,
   LIBSPECTRUM_TAPE_BLOCK_PURE_DATA,
   LIBSPECTRUM_TAPE_BLOCK_RAW_DATA,
+  LIBSPECTRUM_TAPE_BLOCK_TZX_CSW = 0x18,
 
   LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA = 0x19,
 
@@ -1264,6 +1329,7 @@ typedef enum libspectrum_tape_type {
 
 typedef struct libspectrum_tape_block libspectrum_tape_block;
 typedef struct libspectrum_tape_block_state libspectrum_tape_block_state;
+typedef struct libspectrum_tape_cursor libspectrum_tape_cursor;
 typedef struct libspectrum_tape_generalised_data_symbol_table libspectrum_tape_generalised_data_symbol_table;
 
 /* Something to step through all the blocks in a tape */
@@ -1273,9 +1339,6 @@ typedef struct _GSList *libspectrum_tape_iterator;
 extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_BLOCK;  /* End of block */
 extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_STOP;	  /* Stop tape */
 extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_STOP48; /* Stop tape if in 48K mode */
-extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_NO_EDGE; /* Edge isn't really an edge */
-extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW; /* Set level low */
-extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH; /* Set level high */
 extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_LENGTH_SHORT;/* Short edge;
                                                 used for loader acceleration */
 extern LIBSPECTRUM_API const int LIBSPECTRUM_TAPE_FLAGS_LENGTH_LONG; /* Long edge;
@@ -1300,10 +1363,14 @@ typedef enum libspectrum_tape_state_type {
 /* Routines to manipulate tape blocks */
 LIBSPECTRUM_API libspectrum_tape_block*
 libspectrum_tape_block_alloc( libspectrum_tape_type type );
+
+/* Ordinary tape metadata text/texts is UTF-8. Setters accept
+   UTF-8; readers/writers convert TZX CP1252 with lossy substitution.
+   CUSTOM identifiers and binary payloads are not converted. */
 LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_block_free( libspectrum_tape_block *block );
 LIBSPECTRUM_API libspectrum_tape_type
-libspectrum_tape_block_type( libspectrum_tape_block *block );
+libspectrum_tape_block_type( const libspectrum_tape_block *block );
 LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_block_set_type( libspectrum_tape_block *block,
 				 libspectrum_tape_type type );
@@ -1314,10 +1381,10 @@ libspectrum_tape_block_init( libspectrum_tape_block *block,
 
 LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_block_description( char *buffer, size_t length,
-	                            libspectrum_tape_block *block );
+	                            const libspectrum_tape_block *block );
 
 LIBSPECTRUM_API int
-libspectrum_tape_block_metadata( libspectrum_tape_block *block );
+libspectrum_tape_block_metadata( const libspectrum_tape_block *block );
 
 LIBSPECTRUM_API libspectrum_dword
 libspectrum_tape_block_length( libspectrum_tape_block *block );
@@ -1365,6 +1432,12 @@ LIBSPECTRUM_API libspectrum_dword libspectrum_tape_block_pulse_length( libspectr
 LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_pulse_length( libspectrum_tape_block *block, libspectrum_dword pulse_length );
 LIBSPECTRUM_API libspectrum_dword libspectrum_tape_block_scale( libspectrum_tape_block *block );
 LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_scale( libspectrum_tape_block *block, libspectrum_dword scale );
+LIBSPECTRUM_API libspectrum_dword libspectrum_tape_block_sample_rate( libspectrum_tape_block *block );
+LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_sample_rate( libspectrum_tape_block *block, libspectrum_dword sample_rate );
+LIBSPECTRUM_API libspectrum_dword libspectrum_tape_block_csw_pulses( libspectrum_tape_block *block );
+LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_csw_pulses( libspectrum_tape_block *block, libspectrum_dword csw_pulses );
+LIBSPECTRUM_API libspectrum_byte libspectrum_tape_block_csw_compression( libspectrum_tape_block *block );
+LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_csw_compression( libspectrum_tape_block *block, libspectrum_byte csw_compression );
 LIBSPECTRUM_API libspectrum_dword libspectrum_tape_block_pulse_lengths( libspectrum_tape_block *block, size_t idx );
 LIBSPECTRUM_API libspectrum_error libspectrum_tape_block_set_pulse_lengths( libspectrum_tape_block *block, libspectrum_dword *pulse_lengths );
 LIBSPECTRUM_API size_t libspectrum_tape_block_pulse_repeats( libspectrum_tape_block *block, size_t idx );
@@ -1415,9 +1488,54 @@ libspectrum_tape_write( libspectrum_byte **buffer, size_t *length,
 /* Does this tape structure actually contain a tape? */
 LIBSPECTRUM_API int libspectrum_tape_present( const libspectrum_tape *tape );
 
+typedef enum libspectrum_tape_signal_level {
+  LIBSPECTRUM_TAPE_SIGNAL_LOW = 0,
+  LIBSPECTRUM_TAPE_SIGNAL_HIGH = 1
+} libspectrum_tape_signal_level;
+
+typedef enum libspectrum_tape_transition {
+  LIBSPECTRUM_TAPE_TRANSITION_NONE = 0,
+  LIBSPECTRUM_TAPE_TRANSITION_TOGGLE,
+  LIBSPECTRUM_TAPE_TRANSITION_FORCE_LOW,
+  LIBSPECTRUM_TAPE_TRANSITION_FORCE_HIGH
+} libspectrum_tape_transition;
+
+typedef struct libspectrum_tape_edge {
+  libspectrum_dword tstates;
+  libspectrum_tape_signal_level level;
+  libspectrum_tape_transition transition;
+  int flags;
+} libspectrum_tape_edge;
+
 LIBSPECTRUM_API libspectrum_error
-libspectrum_tape_get_next_edge( libspectrum_dword *tstates, int *flags,
-	                        libspectrum_tape *tape );
+libspectrum_tape_get_next_edge( libspectrum_tape_edge *edge,
+                                libspectrum_tape *tape );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_signal_level_get( libspectrum_tape_signal_level *level,
+                                   const libspectrum_tape *tape );
+
+/* Independently inspect and restore a tape playback position */
+LIBSPECTRUM_API libspectrum_tape_cursor *
+libspectrum_tape_cursor_capture( libspectrum_tape *tape );
+LIBSPECTRUM_API libspectrum_tape_cursor *
+libspectrum_tape_cursor_clone( const libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_free( libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_get_next_edge( libspectrum_tape_edge *edge,
+                                       libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_apply( libspectrum_tape *tape,
+                               const libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_state( libspectrum_tape_state_type *state,
+                               const libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_signal_level( libspectrum_tape_signal_level *level,
+                                      const libspectrum_tape_cursor *cursor );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_tape_cursor_position( int *n,
+                                  const libspectrum_tape_cursor *cursor );
 
 /* Get the current block from the tape */
 LIBSPECTRUM_API libspectrum_tape_block *
@@ -1426,11 +1544,6 @@ libspectrum_tape_current_block( libspectrum_tape *tape );
 /* Get the state of the active block on the tape */
 LIBSPECTRUM_API libspectrum_tape_state_type
 libspectrum_tape_state( libspectrum_tape *tape );
-
-/* Set the state of the active block on the tape */
-LIBSPECTRUM_API libspectrum_error
-libspectrum_tape_set_state( libspectrum_tape *tape,
-                            libspectrum_tape_state_type state );
 
 /* Peek at the next block on the tape */
 LIBSPECTRUM_API libspectrum_tape_block *
@@ -1445,6 +1558,12 @@ libspectrum_tape_peek_last_block( libspectrum_tape *tape );
 LIBSPECTRUM_API libspectrum_tape_block *
 libspectrum_tape_select_next_block( libspectrum_tape *tape );
 
+/* Return the total number of blocks in the tape. The valid indices for
+   libspectrum_tape_nth_block() range from zero to one less than this
+   value; this value is the position immediately after the final block. */
+LIBSPECTRUM_API size_t
+libspectrum_tape_count( const libspectrum_tape *tape );
+
 /* Get the position on the tape of the current block */
 LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_position( int *n, libspectrum_tape *tape );
@@ -1454,7 +1573,7 @@ LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_nth_block( libspectrum_tape *tape, int n );
 
 /* Append a block to the current tape */
-LIBSPECTRUM_API void
+LIBSPECTRUM_API libspectrum_error
 libspectrum_tape_append_block( libspectrum_tape *tape,
 			       libspectrum_tape_block *block );
 
@@ -1504,6 +1623,10 @@ LIBSPECTRUM_API libspectrum_tape_generalised_data_symbol* libspectrum_tape_gener
 LIBSPECTRUM_API libspectrum_tape_generalised_data_symbol_edge_type libspectrum_tape_generalised_data_symbol_type( const libspectrum_tape_generalised_data_symbol *symbol );
 LIBSPECTRUM_API libspectrum_word libspectrum_tape_generalised_data_symbol_pulse( const libspectrum_tape_generalised_data_symbol *symbol, size_t which );
 
+LIBSPECTRUM_API libspectrum_error
+libspectrum_zx_string_to_utf8( char *buffer, size_t length,
+                               const libspectrum_byte *src, size_t src_length );
+
 
 /*
  * Input recording routines
@@ -1513,6 +1636,12 @@ typedef struct libspectrum_rzx libspectrum_rzx;
 
 LIBSPECTRUM_API libspectrum_rzx* libspectrum_rzx_alloc( void );
 LIBSPECTRUM_API libspectrum_error libspectrum_rzx_free( libspectrum_rzx *rzx );
+
+/* Return the creator metadata associated with rzx, or NULL. The returned
+   object is owned by rzx and remains valid until rzx is modified or freed.
+   The caller must not free it. */
+LIBSPECTRUM_API const libspectrum_creator*
+libspectrum_rzx_creator( const libspectrum_rzx *rzx );
 
 LIBSPECTRUM_API void
 libspectrum_rzx_start_input( libspectrum_rzx *rzx, libspectrum_dword tstates );
@@ -1535,6 +1664,10 @@ libspectrum_rzx_start_playback( libspectrum_rzx *rzx, int which,
 				libspectrum_snap **snap );
 LIBSPECTRUM_API libspectrum_error
 libspectrum_rzx_playback_frame( libspectrum_rzx *rzx, int *finished, libspectrum_snap **snap );
+LIBSPECTRUM_API size_t
+libspectrum_rzx_playback_inputs_remaining( const libspectrum_rzx *rzx );
+LIBSPECTRUM_API libspectrum_error
+libspectrum_rzx_playback_discard_inputs( libspectrum_rzx *rzx );
 LIBSPECTRUM_API libspectrum_error
 libspectrum_rzx_playback( libspectrum_rzx *rzx, libspectrum_byte *byte );
 
@@ -1636,6 +1769,10 @@ typedef struct libspectrum_microdrive libspectrum_microdrive;
 #define LIBSPECTRUM_MICRODRIVE_CARTRIDGE_LENGTH \
 	( LIBSPECTRUM_MICRODRIVE_BLOCK_MAX * LIBSPECTRUM_MICRODRIVE_BLOCK_LEN )
 
+#define LIBSPECTRUM_MICRODRIVE_HEADER_BLOCK 0x01
+#define LIBSPECTRUM_MICRODRIVE_RECORD_EOF 0x02
+#define LIBSPECTRUM_MICRODRIVE_RECORD_NON_PRINT 0x04
+
 /* Constructor/destructor */
 
 LIBSPECTRUM_API libspectrum_microdrive*
@@ -1663,6 +1800,48 @@ libspectrum_microdrive_cartridge_len( const libspectrum_microdrive *microdrive )
 LIBSPECTRUM_API void
 libspectrum_microdrive_set_cartridge_len( libspectrum_microdrive *microdrive,
 					  libspectrum_byte len );
+
+/* Structured block accessors. Names are ten-byte ZX-encoded fields and data
+   is LIBSPECTRUM_MICRODRIVE_DATA_LEN bytes. Returned pointers remain owned by
+   the microdrive and are invalidated when it is modified or freed. */
+LIBSPECTRUM_API size_t
+libspectrum_microdrive_block_count( const libspectrum_microdrive *microdrive );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_header_flag(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_number( const libspectrum_microdrive *microdrive,
+                                     size_t which );
+LIBSPECTRUM_API libspectrum_word
+libspectrum_microdrive_block_header_unused(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API const libspectrum_byte*
+libspectrum_microdrive_block_cartridge_name(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_header_checksum(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_record_flags(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_record_number(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_word
+libspectrum_microdrive_block_record_length(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API const libspectrum_byte*
+libspectrum_microdrive_block_record_name(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_record_checksum(
+  const libspectrum_microdrive *microdrive, size_t which );
+LIBSPECTRUM_API const libspectrum_byte*
+libspectrum_microdrive_block_data( const libspectrum_microdrive *microdrive,
+                                   size_t which );
+LIBSPECTRUM_API libspectrum_byte
+libspectrum_microdrive_block_data_checksum(
+  const libspectrum_microdrive *microdrive, size_t which );
 
 /* .mdr format routines */
 

@@ -348,7 +348,9 @@ dump_entry_stat( struct libspectrum_zip *z, zip_stat *info )
   info->filename = slash ? slash + 1 : info->name;
 
   length = strlen( z->file_name );
-  info->is_dir = ( z->file_name[ length - 1 ] == '/' ) ? 1 : 0;
+  /* A zip entry may carry a zero-length name, in which case length - 1
+     wraps and indexes far outside file_name[]. */
+  info->is_dir = ( length && z->file_name[ length - 1 ] == '/' ) ? 1 : 0;
 
   info->size = z->file_info.uncompressed_size;
   info->index = z->file_index -1;
@@ -572,6 +574,13 @@ libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
 
   if( file_crc != z->file_info.crc ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT, "ZIP CRC mismatch" );
+    /* Both branches of the switch above allocated *buffer. Returning an
+       error without releasing it leaked the whole decompressed member: the
+       caller has no way to know a buffer was produced on a failure path,
+       and libspectrum_zip_blind_read() just propagates the error. */
+    libspectrum_free( *buffer );
+    *buffer = NULL;
+    *size = 0;
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 

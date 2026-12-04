@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <streams/file_stream.h>
+
 #include "internals.h"
 
 #define LIBSPECTRUM_FILE_MAX_COMPRESSION_DEPTH 32
@@ -135,7 +137,7 @@ libspectrum_file_free( libspectrum_file *file )
 libspectrum_error
 libspectrum_file_open( libspectrum_file *file, const char *filename )
 {
-  FILE *stream;
+  RFILE *stream;
   long file_length;
   size_t header_length;
   libspectrum_byte header[ LIBSPECTRUM_FILE_IDENTIFY_LENGTH ];
@@ -146,26 +148,26 @@ libspectrum_file_open( libspectrum_file *file, const char *filename )
 
   if( !file || !filename ) return LIBSPECTRUM_ERROR_INVALID;
 
-  stream = fopen( filename, "rb" );
+  stream = filestream_open( filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE );
   if( !stream ) return LIBSPECTRUM_ERROR_UNKNOWN;
-  if( fseek( stream, 0, SEEK_END ) ||
-      ( file_length = ftell( stream ) ) < 0 ||
-      fseek( stream, 0, SEEK_SET ) ) {
-    fclose( stream );
+  if( filestream_seek( stream, 0, RETRO_VFS_SEEK_POSITION_END ) < 0 ||
+      ( file_length = filestream_tell( stream ) ) < 0 ||
+      filestream_seek( stream, 0, RETRO_VFS_SEEK_POSITION_START ) < 0 ) {
+    filestream_close( stream );
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }
 
   header_length = (size_t)file_length < sizeof( header ) ?
                   (size_t)file_length : sizeof( header );
-  if( header_length && fread( header, 1, header_length, stream ) != header_length ) {
-    fclose( stream );
+  if( header_length && filestream_read( stream, header, header_length ) != header_length ) {
+    filestream_close( stream );
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }
 
   error = libspectrum_identify_file_raw( &type, NULL, header, header_length );
   if( !error ) error = libspectrum_identify_class( &class, type );
   if( error ) {
-    fclose( stream );
+    filestream_close( stream );
     return error;
   }
   if( class == LIBSPECTRUM_CLASS_HARDDISK ) {
@@ -173,13 +175,13 @@ libspectrum_file_open( libspectrum_file *file, const char *filename )
     memset( &replacement, 0, sizeof( replacement ) );
     replacement.filename = libspectrum_safe_strdup( filename );
     if( !replacement.filename ) {
-      fclose( stream );
+      filestream_close( stream );
       return LIBSPECTRUM_ERROR_MEMORY;
     }
     replacement.type = type;
     replacement.file_class = class;
     replacement.storage = LIBSPECTRUM_FILE_STORAGE_PATH;
-    if( fclose( stream ) ) {
+    if( filestream_close( stream ) ) {
       libspectrum_file_clear( &replacement );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
@@ -188,23 +190,23 @@ libspectrum_file_open( libspectrum_file *file, const char *filename )
     return LIBSPECTRUM_ERROR_NONE;
   }
 
-  if( fseek( stream, 0, SEEK_SET ) ) {
-    fclose( stream );
+  if( filestream_seek( stream, 0, RETRO_VFS_SEEK_POSITION_START ) < 0 ) {
+    filestream_close( stream );
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }
   if( file_length ) {
     buffer = libspectrum_new( libspectrum_byte, (size_t)file_length );
     if( !buffer ) {
-      fclose( stream );
+      filestream_close( stream );
       return LIBSPECTRUM_ERROR_MEMORY;
     }
-    if( fread( buffer, 1, (size_t)file_length, stream ) != (size_t)file_length ) {
+    if( filestream_read( stream, buffer, (size_t)file_length ) != (size_t)file_length ) {
       libspectrum_free( buffer );
-      fclose( stream );
+      filestream_close( stream );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
   }
-  if( fclose( stream ) ) {
+  if( filestream_close( stream ) ) {
     libspectrum_free( buffer );
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }

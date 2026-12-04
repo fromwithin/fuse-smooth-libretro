@@ -119,12 +119,8 @@ libspectrum_check_version( const char *version )
   int actual_version[4]   = { 0, 0, 0, 0 },
       required_version[4] = { 0, 0, 0, 0 };
 
-  sscanf( VERSION, "%d.%d.%d.%d",
-	  &actual_version[0], &actual_version[1],
-	  &actual_version[2], &actual_version[3] );
-  sscanf( version, "%d.%d.%d.%d",
-	  &required_version[0], &required_version[1],
-	  &required_version[2], &required_version[3] );
+  libspectrum_parse_dotted_version( VERSION, actual_version, 4 );
+  libspectrum_parse_dotted_version( version, required_version, 4 );
 
   for( i = 0; i < 4; i++ ) {
     
@@ -474,6 +470,7 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
       { LIBSPECTRUM_ID_DISK_IMG,      "img", 3, NULL,		    0, 0, 0 },
 
       { LIBSPECTRUM_ID_DISK_UDI,      "udi", 3, "UDI!",		    0, 4, 4 },
+      { LIBSPECTRUM_ID_DISK_IPF,      "ipf", 3, "CAPS",             0, 4, 4 },
       { LIBSPECTRUM_ID_DISK_ECPC,     "dsk", 3, "EXTENDED", 0, 8, 4 },
       { LIBSPECTRUM_ID_DISK_CPC,      "dsk", 3, "MV - CPC", 0, 8, 4 },
       { LIBSPECTRUM_ID_DISK_FDI,      "fdi", 3, "FDI",              0, 3, 4 },
@@ -608,6 +605,7 @@ libspectrum_identify_class( libspectrum_class_t *libspectrum_class,
     *libspectrum_class = LIBSPECTRUM_CLASS_COMPRESSED; return 0;
 
   case LIBSPECTRUM_ID_DISK_DSK:
+  case LIBSPECTRUM_ID_DISK_IPF:
   case LIBSPECTRUM_ID_DISK_CPC:
   case LIBSPECTRUM_ID_DISK_ECPC:
     *libspectrum_class = LIBSPECTRUM_CLASS_DISK_PLUS3; return 0;
