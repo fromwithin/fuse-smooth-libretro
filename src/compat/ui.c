@@ -4,6 +4,7 @@
 #include <externs.h>
 #include <input.h>
 #include <ui/ui.h>
+#include <ui/ui_internals.h>
 
 enum keyb_states {
    CAPS_SHIFT_PRESSED = 0x01,
@@ -421,7 +422,9 @@ char *ui_get_save_filename(const char *title)
    return NULL;
 }
 
-int ui_query(const char *message)
+/* Fuse 1.10.1's ui_query() formats the question and hands it here; the
+   answer is "no", as before. */
+int ui_query_message(const char *message)
 {
    (void)message;
    return 0;

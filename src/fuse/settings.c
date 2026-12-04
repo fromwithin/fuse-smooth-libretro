@@ -19,7 +19,6 @@ int settings_init(int *first_arg, int argc, char **argv)
    settings_current.bw_tv = 0;
 
    settings_current.sound = 1;
-   settings_current.sound_force_8bit = 0;
    settings_current.sound_freq = 44100;
    settings_current.sound_load = 1;
    

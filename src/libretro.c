@@ -16,7 +16,7 @@
 #include <spectrum.h>
 #include <keyboard.h>
 #include <machines/specplus3.h>
-#include <peripherals/ay.h>
+#include <peripherals/sound/ay.h>
 #include <peripherals/disk/beta.h>
 #include <peripherals/disk/didaktik.h>
 #include <peripherals/disk/plusd.h>
@@ -2348,7 +2348,7 @@ bool retro_load_game(const struct retro_game_info *info)
                if (tracks > 40)
                {
                   settings_current.drive_plus3a_type = utils_safe_strdup("Double-sided 80 track");
-                  specplus3_765_reset();
+                  specplus3_765_reset( 0 );
                }
             }
 

@@ -182,6 +182,7 @@ SOURCES_C += $(CORE_DIR)/libspectrum/memory.c
 SOURCES_C += $(CORE_DIR)/libspectrum/microdrive.c
 SOURCES_C += $(CORE_DIR)/libspectrum/myglib/garray.c
 SOURCES_C += $(CORE_DIR)/libspectrum/myglib/ghash.c
+SOURCES_C += $(CORE_DIR)/libspectrum/myglib/glock.c
 SOURCES_C += $(CORE_DIR)/libspectrum/myglib/gslist.c
 SOURCES_C += $(CORE_DIR)/libspectrum/mmc.c
 SOURCES_C += $(CORE_DIR)/libspectrum/plusd.c

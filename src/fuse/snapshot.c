@@ -6,6 +6,8 @@
 
 libspectrum_error fuse_libspectrum_snap_write( libspectrum_byte **buffer, size_t *length, int *out_flags, libspectrum_snap *snap, libspectrum_id_t type, libspectrum_creator *creator, int in_flags );
 
+int fuse_write_snapshot(const char *filename, const unsigned char *buffer, size_t length);
+
 #define libspectrum_snap_write fuse_libspectrum_snap_write
 #define utils_write_file fuse_write_snapshot
 #include <fuse/snapshot.c>

@@ -22,6 +22,14 @@ const char *compat_get_config_path(void)
 #endif
 }
 
+/* Fuse 1.10.1 falls back to a second config location when the first has no
+   config file. This core has no config file at all; see
+   compat_get_config_path(). */
+const char *compat_get_fallback_config_path(void)
+{
+   return NULL;
+}
+
 int compat_is_absolute_path(const char *path)
 {
    /* This used to answer "never", which made utils_find_auxiliary_file()
