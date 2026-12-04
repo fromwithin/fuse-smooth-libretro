@@ -1477,7 +1477,10 @@ void retro_get_system_info(struct retro_system_info *info)
 #ifndef GIT_VERSION
    memcpy(version + sizeof(PACKAGE_VERSION), fuse_githash, 7);
 #endif
-   info->library_name = PACKAGE_NAME;
+   /* Not "Fuse": RetroArch keys core options, overrides, remaps and its
+      saves/states folders on this name, and fuse-smooth must keep its own
+      rather than share the official Fuse core's */
+   info->library_name = "Fuse Smooth";
    info->library_version = version;
    info->need_fullpath = false;
    info->block_extract = false;

@@ -137,7 +137,7 @@
 #define PACKAGE_NAME "Fuse"
 
 /* Define to the full name and version of this package. */
-#define PACKAGE_STRING "fuse 1.10.1"
+#define PACKAGE_STRING "fuse 1.10.1-smooth.1"
 
 /* Define to the one symbol short name of this package. */
 #define PACKAGE_TARNAME "fuse"
@@ -146,7 +146,7 @@
 #define PACKAGE_URL "http://fuse-emulator.sourceforge.net/"
 
 /* Define to the version of this package. */
-#define PACKAGE_VERSION "1.10.1"
+#define PACKAGE_VERSION "1.10.1-smooth.1"
 
 /* Define to necessary symbol if this constant uses a non-standard name on
    your system. */
@@ -195,7 +195,7 @@
 /* #undef USE_LIBPNG */
 
 /* Version number of package */
-#define VERSION "1.10.1"
+#define VERSION "1.10.1-smooth.1"
 
 /* fuse-libretro: produce each frame's audio in one batch at the end of the
    frame. Fuse 1.10.1 otherwise cuts audio into sub-frame batches for its

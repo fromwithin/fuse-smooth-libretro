@@ -41,7 +41,7 @@ else ifeq ($(platform),windows_x86_64)
 include $(BUILD_DIR)/Makefile.windows_x86_64
 else
 
-TARGET_NAME := fuse
+TARGET_NAME := fuse_smooth
 
 LOG_PERFORMANCE = 0
 HAVE_COMPAT = 0
