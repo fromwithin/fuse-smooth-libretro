@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "internals.h"
+#include "tape_block.h"
 
 /* The .tzx file signature (first 8 bytes) */
 const char * const libspectrum_tzx_signature = "ZXTape!\x1a";
@@ -53,6 +54,9 @@ tzx_read_pure_data( libspectrum_tape *tape, const libspectrum_byte **ptr,
 static libspectrum_error
 tzx_read_raw_data( libspectrum_tape *tape, const libspectrum_byte **ptr,
 		   const libspectrum_byte *end );
+static libspectrum_error
+tzx_read_csw( libspectrum_tape *tape, const libspectrum_byte **ptr,
+              const libspectrum_byte *end );
 static libspectrum_error
 tzx_read_generalised_data( libspectrum_tape *tape,
 			   const libspectrum_byte **ptr,
@@ -96,12 +100,15 @@ tzx_read_custom( libspectrum_tape *tape, const libspectrum_byte **ptr,
 static libspectrum_error
 tzx_read_concat( const libspectrum_byte **ptr, const libspectrum_byte *end );
 
-static void
+static libspectrum_error
 tzx_read_empty_block( libspectrum_tape *tape, libspectrum_tape_type id );
 
 static libspectrum_error
 tzx_read_data( const libspectrum_byte **ptr, const libspectrum_byte *end,
 	       size_t *length, int bytes, libspectrum_byte **data );
+static void
+tzx_normalise_used_bits( libspectrum_byte *bits_in_last_byte,
+                         size_t *length );
 static libspectrum_error
 tzx_read_string( const libspectrum_byte **ptr, const libspectrum_byte *end,
 		 char **dest );
@@ -174,6 +181,10 @@ internal_tzx_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
       if( error ) { libspectrum_tape_clear( tape ); return error; }
       break;
 
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
+      error = tzx_read_csw( tape, &ptr, end );
+      if( error ) { libspectrum_tape_clear( tape ); return error; }
+      break;
     case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:
       error = tzx_read_generalised_data( tape, &ptr, end );
       if( error ) { libspectrum_tape_clear( tape ); return error; }
@@ -188,7 +199,8 @@ internal_tzx_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
       if( error ) { libspectrum_tape_clear( tape ); return error; }
       break;
     case LIBSPECTRUM_TAPE_BLOCK_GROUP_END:
-      tzx_read_empty_block( tape, id );
+      error = tzx_read_empty_block( tape, id );
+      if( error ) { libspectrum_tape_clear( tape ); return error; }
       break;
     case LIBSPECTRUM_TAPE_BLOCK_JUMP:
       error = tzx_read_jump( tape, &ptr, end );
@@ -199,7 +211,8 @@ internal_tzx_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
       if( error ) { libspectrum_tape_clear( tape ); return error; }
       break;
     case LIBSPECTRUM_TAPE_BLOCK_LOOP_END:
-      tzx_read_empty_block( tape, id );
+      error = tzx_read_empty_block( tape, id );
+      if( error ) { libspectrum_tape_clear( tape ); return error; }
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_SELECT:
@@ -285,9 +298,7 @@ tzx_read_rom_block( libspectrum_tape *tape, const libspectrum_byte **ptr,
   libspectrum_tape_block_set_data_length( block, length );
   libspectrum_tape_block_set_data( block, data );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -341,23 +352,14 @@ tzx_read_turbo_block( libspectrum_tape *tape, const libspectrum_byte **ptr,
   error = tzx_read_data( ptr, end, &length, 3, &data );
   if( error ) { libspectrum_free( block ); return error; }
 
-  if( bits_in_last_byte == 0 && length >= 1 ) {
-    bits_in_last_byte = 8;
-    length -= 1;
-  }
-
-  if( bits_in_last_byte > 8 ) {
-    bits_in_last_byte = 8;
-  }
+  tzx_normalise_used_bits( &bits_in_last_byte, &length );
 
   libspectrum_tape_block_set_bits_in_last_byte( block, bits_in_last_byte );
 
   libspectrum_tape_block_set_data_length( block, length );
   libspectrum_tape_block_set_data( block, data );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -382,9 +384,7 @@ tzx_read_pure_tone( libspectrum_tape *tape, const libspectrum_byte **ptr,
   libspectrum_tape_block_set_count( block, (*ptr)[0] + (*ptr)[1] * 0x100 );
   (*ptr) += 2;
   
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -428,9 +428,7 @@ tzx_read_pulses_block( libspectrum_tape *tape, const libspectrum_byte **ptr,
   }
   libspectrum_tape_block_set_pulse_lengths( block, lengths );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -471,22 +469,13 @@ tzx_read_pure_data( libspectrum_tape *tape, const libspectrum_byte **ptr,
   error = tzx_read_data( ptr, end, &length, 3, &data );
   if( error ) { libspectrum_free( block ); return error; }
 
-  if( bits_in_last_byte == 0 && length > 1 ) {
-    bits_in_last_byte = 8;
-    length -= 1;
-  }
-
-  if( bits_in_last_byte > 8 ) {
-    bits_in_last_byte = 8;
-  }
+  tzx_normalise_used_bits( &bits_in_last_byte, &length );
 
   libspectrum_tape_block_set_bits_in_last_byte( block, bits_in_last_byte );
   libspectrum_tape_block_set_data_length( block, length );
   libspectrum_tape_block_set_data( block, data );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -519,23 +508,82 @@ tzx_read_raw_data (libspectrum_tape *tape, const libspectrum_byte **ptr,
   error = tzx_read_data( ptr, end, &length, 3, &data );
   if( error ) { libspectrum_free( block ); return error; }
 
-  if( bits_in_last_byte == 0 && length >= 1 ) {
-    bits_in_last_byte = 8;
-    length -= 1;
-  }
-
-  if( bits_in_last_byte > 8 ) {
-    bits_in_last_byte = 8;
-  }
+  tzx_normalise_used_bits( &bits_in_last_byte, &length );
 
   libspectrum_tape_block_set_bits_in_last_byte( block, bits_in_last_byte );
   libspectrum_tape_block_set_data_length( block, length );
   libspectrum_tape_block_set_data( block, data );
 
-  libspectrum_tape_append_block( tape, block );
+  /* And return */
+  return libspectrum_tape_append_block( tape, block );
+}
 
-  /* And return with no error */
-  return LIBSPECTRUM_ERROR_NONE;
+/* TZX 0x18: length (dword), pause (word), rate (24-bit), compression,
+   claimed pulse count (dword), then RLE or zlib-compressed RLE. */
+static libspectrum_error
+tzx_read_csw( libspectrum_tape *tape, const libspectrum_byte **ptr,
+              const libspectrum_byte *end )
+{
+  const libspectrum_byte *p = *ptr;
+  libspectrum_dword size, rate, claimed, actual = 0;
+  libspectrum_word pause;
+  libspectrum_byte compression, *data = NULL;
+  size_t length, i;
+  libspectrum_tape_block *block;
+
+  if( end - p < 4 ) return LIBSPECTRUM_ERROR_CORRUPT;
+  size = libspectrum_read_dword_le( p );
+  p += 4;
+  if( size < 10 || (size_t)(end - p) < size )
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  *ptr = p + size;
+  pause = p[0] | p[1] << 8;
+  rate = p[2] | p[3] << 8 | p[4] << 16;
+  compression = p[5];
+  claimed = libspectrum_read_dword_le( p + 6 );
+  if( !rate || (compression != 1 && compression != 2) )
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  length = size - 10;
+  p += 10;
+  if( compression == 2 ) {
+#ifdef HAVE_ZLIB_H
+    size_t inflated = 0;
+    libspectrum_error error =
+      libspectrum_zlib_inflate( p, length, &data, &inflated );
+    if( error ) return error;
+    length = inflated;
+#else
+    return LIBSPECTRUM_ERROR_UNKNOWN;
+#endif
+  } else if( length ) {
+    data = libspectrum_new( libspectrum_byte, length );
+    memcpy( data, p, length );
+  }
+  for( i = 0; i < length; ) {
+    if( data[i] ) i++;
+    else {
+      if( length - i < 5 ) {
+        libspectrum_free( data );
+        return LIBSPECTRUM_ERROR_CORRUPT;
+      }
+      i += 5;
+    }
+    actual++;
+  }
+  if( actual != claimed )
+    libspectrum_print_error( LIBSPECTRUM_ERROR_WARNING,
+                             "TZX CSW claims %lu pulses, found %lu",
+                             (unsigned long)claimed, (unsigned long)actual );
+  block = libspectrum_tape_block_alloc( LIBSPECTRUM_TAPE_BLOCK_TZX_CSW );
+  block->types.tzx_csw.rle.data = data;
+  block->types.tzx_csw.rle.length = length;
+  block->types.tzx_csw.rle.sample_rate = rate;
+  block->types.tzx_csw.rle.scale = 3500000 / rate;
+  block->types.tzx_csw.pause = pause;
+  block->types.tzx_csw.pause_tstates = libspectrum_ms_to_tstates( pause );
+  block->types.tzx_csw.pulses = claimed;
+  block->types.tzx_csw.compression = compression;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -545,8 +593,7 @@ tzx_read_generalised_data( libspectrum_tape *tape,
 {
   libspectrum_tape_block *block;
   libspectrum_dword length, symbol_count, data_count;
-  libspectrum_qword data_bits;
-  libspectrum_word symbol_count2, symbols_in_table;
+  libspectrum_word symbol_count2;
   libspectrum_error error;
   libspectrum_tape_generalised_data_symbol_table *table;
   libspectrum_byte *symbols, *data;
@@ -575,7 +622,7 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   }
 
   /* Check this much data exists */
-  if( end - (*ptr) < length ) {
+  if( (size_t)( end - *ptr ) < length ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			     "%s: not enough data in buffer", __func__ );
     return LIBSPECTRUM_ERROR_CORRUPT;
@@ -602,7 +649,7 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   error = libspectrum_tape_block_read_symbol_table( table, ptr, length );
   if( error ) { libspectrum_tape_block_free( block ); return error; }
 
-  length -= *ptr - ptr2;
+  length -= ptr2 - *ptr;
 
   symbol_count = libspectrum_tape_generalised_data_symbol_table_symbols_in_block( table );
 
@@ -616,24 +663,9 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   symbols = libspectrum_new( libspectrum_byte, symbol_count );
   repeats = libspectrum_new( libspectrum_word, symbol_count );
 
-  symbols_in_table =
-    libspectrum_tape_generalised_data_symbol_table_symbols_in_table( table );
-
   for( i = 0; i < symbol_count; i++ ) {
     symbols[ i ] = **ptr; (*ptr)++;
     repeats[ i ] = (*ptr)[0] + 0x100 * (*ptr)[1]; (*ptr) += 2;
-
-    /* Each PRLE entry selects an entry in the pilot alphabet */
-    if( symbols[ i ] >= symbols_in_table ) {
-      int bad = symbols[ i ];
-      libspectrum_free( symbols );
-      libspectrum_free( repeats );
-      libspectrum_tape_block_free( block );
-      libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			       "%s: pilot symbol %d outside alphabet",
-			       __func__, bad );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
   }
 
   libspectrum_tape_block_set_pilot_symbols( block, symbols );
@@ -644,40 +676,31 @@ tzx_read_generalised_data( libspectrum_tape *tape,
   ptr2 = *ptr;
 
   table = libspectrum_tape_block_data_table( block );
-  error = libspectrum_tape_block_read_symbol_table( table, ptr, length );
-  if( error ) { libspectrum_tape_block_free( block ); return error; }
+  libspectrum_tape_block_read_symbol_table( table, ptr, length );
 
-  length -= *ptr - ptr2;
+  length -= ptr2 - *ptr;
 
   symbol_count2 = libspectrum_tape_generalised_data_symbol_table_symbols_in_table( table );
 
-  /* ceil( log2( n ) ) bits are needed to select one of n symbols. Guard
-     against log( 0 ), which is undefined; an empty alphabet needs no bits
-     (and, per the symbol-table parameter parsing, implies no data symbols). */
-  bits_per_symbol = symbol_count2 ?
-    (int) ceil( log( symbol_count2 ) / M_LN2 ) : 0;
+  /* Pilot-only GDB blocks have no data alphabet: do not evaluate log(0). */
+  bits_per_symbol = symbol_count2 ? ceil( log( symbol_count2 ) / M_LN2 ) : 0;
 
   libspectrum_tape_block_set_bits_per_data_symbol( block, bits_per_symbol );
 
   symbol_count = libspectrum_tape_generalised_data_symbol_table_symbols_in_block( table );
 
-  /* bits_per_symbol * symbol_count is evaluated in 32 bits and wraps for a
-     large TOTD, which would leave a short (or empty) buffer behind a state
-     machine that still intends to read symbol_count symbols out of it.
-     Compute in 64 bits and require the whole stream to be inside the block. */
-  data_bits = (libspectrum_qword) bits_per_symbol * symbol_count;
+  data_count = ( ( bits_per_symbol * symbol_count ) + 7 ) / 8;
+  data_size = data_count * sizeof( *data );
 
-  if( ( data_bits + 7 ) / 8 > length ) {
+  data = libspectrum_new( libspectrum_byte, data_size );
+
+  if( (size_t)(end - (*ptr)) < data_size ) {
+    libspectrum_free( data );
     libspectrum_tape_block_free( block );
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			     "%s: data extends beyond end of block", __func__ );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
-
-  data_count = (libspectrum_dword) ( ( data_bits + 7 ) / 8 );
-  data_size = data_count * sizeof( *data );
-
-  data = libspectrum_new( libspectrum_byte, data_size );
 
   memcpy( data, *ptr, data_count * sizeof( *data ) );
   *ptr += data_count;
@@ -692,9 +715,7 @@ tzx_read_generalised_data( libspectrum_tape *tape,
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -714,15 +735,13 @@ tzx_read_pause( libspectrum_tape *tape, const libspectrum_byte **ptr,
 
   /* Get the pause length */
   libspectrum_set_pause_ms( block, (*ptr)[0] + (*ptr)[1] * 0x100 );
-  /* Pause blocks should change the pulse level to ensure that the
-   * last edge is properly finished, so set the block level to -1 */
-  libspectrum_tape_block_set_level( block, -1 );
+  /* TZX ID 0x20 is a low pulse for its duration. A zero-duration pause is
+     ignored by playback and therefore does not change the current level. */
+  libspectrum_tape_block_set_level( block, 0 );
   (*ptr) += 2;
 
-  libspectrum_tape_append_block( tape, block );
-
   /* And return */
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
   
 static libspectrum_error
@@ -749,9 +768,7 @@ tzx_read_group_start( libspectrum_tape *tape, const libspectrum_byte **ptr,
   if( error ) { libspectrum_free( block ); return error; }
   libspectrum_tape_block_set_text( block, name );
 			  
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -775,9 +792,7 @@ tzx_read_jump( libspectrum_tape *tape, const libspectrum_byte **ptr,
   if( offset >= 32768 ) offset -= 65536;
   libspectrum_tape_block_set_offset( block, offset);
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -801,9 +816,7 @@ tzx_read_loop_start( libspectrum_tape *tape, const libspectrum_byte **ptr,
   libspectrum_tape_block_set_count( block, (*ptr)[0] + (*ptr)[1] * 0x100 );
   (*ptr) += 2;
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -871,9 +884,7 @@ tzx_read_select( libspectrum_tape *tape, const libspectrum_byte **ptr,
 
   }
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -894,9 +905,7 @@ tzx_read_stop( libspectrum_tape *tape, const libspectrum_byte **ptr,
 
   block = libspectrum_tape_block_alloc( LIBSPECTRUM_TAPE_BLOCK_STOP48 );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }  
 
 static libspectrum_error
@@ -920,9 +929,7 @@ tzx_read_set_signal_level( libspectrum_tape *tape, const libspectrum_byte **ptr,
 
   libspectrum_tape_block_set_level( block, !!(**ptr) ); (*ptr)++;
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }  
 
 static libspectrum_error
@@ -947,9 +954,7 @@ tzx_read_comment( libspectrum_tape *tape, const libspectrum_byte **ptr,
   if( error ) { libspectrum_free( block ); return error; }
   libspectrum_tape_block_set_text( block, text );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -977,9 +982,7 @@ tzx_read_message( libspectrum_tape *tape, const libspectrum_byte **ptr,
   if( error ) { libspectrum_free( block ); return error; }
   libspectrum_tape_block_set_text( block, text );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -1047,9 +1050,7 @@ tzx_read_archive_info( libspectrum_tape *tape, const libspectrum_byte **ptr,
 
   }
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -1098,9 +1099,7 @@ tzx_read_hardware( libspectrum_tape *tape, const libspectrum_byte **ptr,
     values[i] = **ptr; (*ptr)++;
   }
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 static libspectrum_error
@@ -1132,9 +1131,7 @@ tzx_read_custom( libspectrum_tape *tape, const libspectrum_byte **ptr,
   libspectrum_tape_block_set_data_length( block, length );
   libspectrum_tape_block_set_data( block, data );
 
-  libspectrum_tape_append_block( tape, block );
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return libspectrum_tape_append_block( tape, block );
 }
 
 /* Concatenation block: just skip it entirely as it serves no useful
@@ -1158,12 +1155,12 @@ tzx_read_concat( const libspectrum_byte **ptr, const libspectrum_byte *end )
   return LIBSPECTRUM_ERROR_NONE;
 }
   
-static void
+static libspectrum_error
 tzx_read_empty_block( libspectrum_tape *tape, libspectrum_tape_type id )
 {
   libspectrum_tape_block *block;
   block = libspectrum_tape_block_alloc( id );
-  libspectrum_tape_append_block( tape, block );
+  return libspectrum_tape_append_block( tape, block );
 }  
 
 static libspectrum_error
@@ -1205,13 +1202,25 @@ tzx_read_data( const libspectrum_byte **ptr, const libspectrum_byte *end,
 
 }
 
+static void
+tzx_normalise_used_bits( libspectrum_byte *bits_in_last_byte,
+                         size_t *length )
+{
+  if( *bits_in_last_byte == 0 && *length ) {
+    *bits_in_last_byte = 8;
+    --*length;
+  } else if( *bits_in_last_byte > 8 ) {
+    *bits_in_last_byte = 8;
+  }
+}
+
 static libspectrum_error
 tzx_read_string( const libspectrum_byte **ptr, const libspectrum_byte *end,
 		 char **dest )
 {
   size_t length;
   libspectrum_error error;
-  char *ptr2;
+  char *ptr2, *utf8;
 
   error = tzx_read_data( ptr, end, &length, -1, (libspectrum_byte**)dest );
   if( error ) return error;
@@ -1222,5 +1231,9 @@ tzx_read_string( const libspectrum_byte **ptr, const libspectrum_byte *end,
   /* Translate line endings */
   for( ptr2 = (*dest); *ptr2; ptr2++ ) if( *ptr2 == '\r' ) *ptr2 = '\n';
 
+  error = internal_tape_text_convert( *dest, 1, &utf8 );
+  if( error ) return error;
+  libspectrum_free( *dest );
+  *dest = utf8;
   return LIBSPECTRUM_ERROR_NONE;
 }

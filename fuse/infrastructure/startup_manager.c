@@ -21,13 +21,13 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #ifdef HAVE_LIB_GLIB
 #include <glib.h>
 #endif				/* #ifdef HAVE_LIB_GLIB */
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "startup_manager.h"
 #include "ui/ui.h"
@@ -53,7 +53,7 @@ startup_manager_init( void )
     g_array_new( FALSE, FALSE, sizeof( startup_manager_end_fn ) );
 }
 
-void
+static void
 startup_manager_end( void )
 {
   g_array_free( registered_modules, TRUE );
@@ -170,13 +170,6 @@ void
 startup_manager_run_end( void )
 {
   guint i;
-
-  /* Upstream only ever reaches this after a successful fuse_init(), but a
-     libretro core is initialised and shut down repeatedly and the frontend
-     tears the core down after a failed load too. If startup_manager_init()
-     never ran (or has already run its end functions) there is nothing to
-     do, and the arrays are NULL. */
-  if( !end_functions ) return;
 
   for( i = end_functions->len; i-- != 0; )
   {

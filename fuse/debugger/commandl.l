@@ -1,5 +1,6 @@
 /* commandl.l: Debugger command lexical scanner
    Copyright (c) 2002-2017 Philip Kendall, Sergio Baldoví
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -23,7 +24,7 @@
 
 %{
 
-#include <config.h>
+#include "config.h"
 
 #include <ctype.h>
 
@@ -46,7 +47,7 @@
 
 ID	[a-z]([a-z0-9']|\\[ ])*
 
-%option caseless
+%option caseless noyywrap
 
 %s COMMANDSTATE1
 %x COMMANDSTATE2
@@ -95,6 +96,9 @@ w|wr|wri|writ|write { return WRITE; }
 "!="		{ yylval.token = DEBUGGER_TOKEN_NOT_EQUAL_TO;
 		  return EQUALITY; }
 
+"<<"		{ return LSHIFT; }
+">>"		{ return RSHIFT; }
+
 "<"		{ yylval.token = '<'; return COMPARISON; }
 ">"		{ yylval.token = '>'; return COMPARISON; }
 "<="		{ yylval.token = DEBUGGER_TOKEN_LESS_THAN_OR_EQUAL_TO;
@@ -116,9 +120,6 @@ w|wr|wri|writ|write { return WRITE; }
 
 ":"		{ return ':'; }
 
-$[[:xdigit:]]+	{ yylval.integer = strtol( yytext+1, NULL, 16 );
-		  if( YY_START == COMMANDSTATE1 ) BEGIN( COMMANDSTATE2 );
-		  return NUMBER; }
 0x[[:xdigit:]]+	{ yylval.integer = strtol( yytext+2, NULL, 16 );
 		  if( YY_START == COMMANDSTATE1 ) BEGIN( COMMANDSTATE2 );
 	          return NUMBER; }
@@ -127,7 +128,7 @@ $[[:xdigit:]]+	{ yylval.integer = strtol( yytext+1, NULL, 16 );
 		  return NUMBER; }
 
 {ID}		{ char *dest, *source;
-  yylval.string = fuse_mempool_malloc( debugger_memory_pool, strlen( yytext ) + 1 );
+  yylval.string = mempool_malloc( debugger_memory_pool, strlen( yytext ) + 1 );
   /* remove escape characters */
   dest = yylval.string;
   source = yytext;
@@ -140,7 +141,7 @@ $[[:xdigit:]]+	{ yylval.integer = strtol( yytext+1, NULL, 16 );
   *dest = '\0';
   return STRING; }
 
-${ID}		{ yylval.string = fuse_mempool_strdup( debugger_memory_pool, yytext + 1 ); return VARIABLE; }
+${ID}		{ yylval.string = mempool_strdup( debugger_memory_pool, yytext + 1 ); return VARIABLE; }
 
 \n		{ return '\n'; }
 
@@ -156,7 +157,7 @@ ${ID}		{ yylval.string = fuse_mempool_strdup( debugger_memory_pool, yytext + 1 )
 
 end             { BEGIN(INITIAL); return DEBUGGER_END; }
 
-[^\n]*          { yylval.string = fuse_mempool_strdup( debugger_memory_pool, yytext ); return STRING; }
+[^\n]*          { yylval.string = mempool_strdup( debugger_memory_pool, yytext ); return STRING; }
 \n              { return '\n'; }
 
 }

@@ -519,7 +519,7 @@
 	contend_read_no_mreq( PC, 1 ); contend_read_no_mreq( PC, 1 ); PC++;
 #ifdef HAVE_ENOUGH_MEMORY
 	switch(opcode3) {
-#include "z80_ddfdcb.c"
+#include "z80/z80_ddfdcb.c"
 	}
 #else			/* #ifdef HAVE_ENOUGH_MEMORY */
 	z80_ddfdcbxx(opcode3);

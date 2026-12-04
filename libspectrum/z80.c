@@ -1,5 +1,5 @@
 /* z80.c: Routines for handling .z80 snapshots
-   Copyright (c) 2001-2016 Philip Kendall, Darren Salt, Fredrick Meunier
+   Copyright (c) 2001-2026 Philip Kendall, Darren Salt, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -115,9 +115,8 @@ static const libspectrum_byte fuller_box_flags = 0x44;
 static const libspectrum_byte melodik_flags = 0x04;
 
 static libspectrum_error
-read_header( const libspectrum_byte *buffer, size_t buffer_length,
-	     libspectrum_snap *snap, const libspectrum_byte **data,
-	     int *version, int *compressed );
+read_header( const libspectrum_byte *buffer, libspectrum_snap *snap,
+	     const libspectrum_byte **data, int *version, int *compressed );
 static libspectrum_error
 get_machine_type( libspectrum_snap *snap, libspectrum_byte type,
                   libspectrum_byte mgt_type, int version );
@@ -141,13 +140,17 @@ get_joystick_type_v3( libspectrum_snap *snap,
 static libspectrum_error
 read_blocks( const libspectrum_byte *buffer, size_t buffer_length,
 	     libspectrum_snap *snap, int version, int compressed );
+static int
+spectaculator_61_scorpion_pages( const libspectrum_byte *buffer,
+                                 size_t buffer_length,
+                                 libspectrum_snap *snap, int version );
 static libspectrum_error
 read_slt( libspectrum_snap *snap, const libspectrum_byte **next_block,
 	  const libspectrum_byte *end );
 static libspectrum_error
 read_block( const libspectrum_byte *buffer, libspectrum_snap *snap,
 	    const libspectrum_byte **next_block, const libspectrum_byte *end,
-	    int version, int compressed );
+	    int version, int compressed, int page_offset );
 static libspectrum_error
 read_v1_block( const libspectrum_byte *buffer, int is_compressed,
 	       libspectrum_byte **uncompressed,
@@ -205,8 +208,7 @@ internal_z80_read( libspectrum_snap *snap,
   const libspectrum_byte *data;
   int version, compressed = 1;
 
-  error = read_header( buffer, buffer_length, snap, &data, &version,
-		       &compressed );
+  error = read_header( buffer, snap, &data, &version, &compressed );
   if( error != LIBSPECTRUM_ERROR_NONE ) return error;
 
   error = read_blocks( data, buffer_length - (data - buffer), snap,
@@ -222,27 +224,13 @@ internal_z80_read( libspectrum_snap *snap,
 }
 
 static libspectrum_error
-read_header( const libspectrum_byte *buffer, size_t buffer_length,
-	     libspectrum_snap *snap, const libspectrum_byte **data,
-	     int *version, int *compressed )
+read_header( const libspectrum_byte *buffer, libspectrum_snap *snap,
+	     const libspectrum_byte **data, int *version, int *compressed )
 {
   const libspectrum_byte *header = buffer;
   int capabilities;
   size_t i;
   libspectrum_error error;
-
-  /* This function used to take no length at all and index the header
-     unconditionally, so a short .z80 read off the end of the caller's
-     buffer - by up to 57 bytes on the v2/v3 path below. Nothing upstream
-     enforces a minimum: the file type is picked from the extension, so any
-     file named *.z80 reaches here at whatever size it happens to be. */
-  if( buffer_length < LIBSPECTRUM_Z80_HEADER_LENGTH ) {
-    libspectrum_print_error(
-      LIBSPECTRUM_ERROR_CORRUPT,
-      "libspectrum_read_z80_header: not enough data in buffer"
-    );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
 
   libspectrum_snap_set_a  ( snap, header[ 0] );
   libspectrum_snap_set_f  ( snap, header[ 1] );
@@ -275,15 +263,6 @@ read_header( const libspectrum_byte *buffer, size_t buffer_length,
     const libspectrum_byte *extra_header;
     libspectrum_dword quarter_tstates;
 
-    if( buffer_length < (size_t)LIBSPECTRUM_Z80_HEADER_LENGTH + 2 ) {
-      libspectrum_print_error(
-        LIBSPECTRUM_ERROR_CORRUPT,
-        "libspectrum_read_z80_header: not enough data for extended header "
-        "length"
-      );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
-
     extra_length = header[ LIBSPECTRUM_Z80_HEADER_LENGTH     ] +
                    header[ LIBSPECTRUM_Z80_HEADER_LENGTH + 1 ] * 0x100;
 
@@ -305,19 +284,6 @@ read_header( const libspectrum_byte *buffer, size_t buffer_length,
       
     }
 
-    /* The extended header must actually be present in full: every field
-       read below is indexed off extra_header without any further checking,
-       and the switch above has already established that extra_length is one
-       of the three known sizes. */
-    if( buffer_length < (size_t)LIBSPECTRUM_Z80_HEADER_LENGTH + 2 +
-                        extra_length ) {
-      libspectrum_print_error(
-        LIBSPECTRUM_ERROR_CORRUPT,
-        "libspectrum_read_z80_header: not enough data for extended header"
-      );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
-
     extra_header = buffer + LIBSPECTRUM_Z80_HEADER_LENGTH + 2;
 
     error = get_joystick_type( snap,
@@ -329,20 +295,10 @@ read_header( const libspectrum_byte *buffer, size_t buffer_length,
 
     libspectrum_snap_set_pc( snap, extra_header[0] + extra_header[1] * 0x100 );
 
-    /* extra_header[51] is the MGT type, which exists only from v3 onwards:
-       a v2 extended header is 23 bytes, so reading index 51 ran 29 bytes
-       past the end of it. get_machine_type() only consults this byte on the
-       v3 path, so v2 can pass a placeholder. */
-    error = get_machine_type( snap, extra_header[2],
-                              *version >= 3 ? extra_header[51] : 0,
-                              *version );
+    error = get_machine_type( snap, extra_header[2], extra_header[51], *version );
     if( error ) return error;
 
-    /* Also v3-only: index 27 is past the end of a 23-byte v2 extended
-       header. libspectrum_snap_plusd_active() can only have been set from
-       the v3 MGT type above, so this is unreachable on v2 anyway. */
-    if( *version >= 3 && extra_header[27] &&
-        libspectrum_snap_plusd_active( snap ) ) {
+    if( extra_header[27] && libspectrum_snap_plusd_active( snap ) ) {
       libspectrum_snap_set_plusd_paged( snap, 1 );
     }
 
@@ -444,9 +400,6 @@ read_header( const libspectrum_byte *buffer, size_t buffer_length,
     *version = 1;
 
     libspectrum_snap_set_joystick_active_count( snap, 1 );
-    libspectrum_snap_set_joystick_inputs( snap, 0,
-                                        LIBSPECTRUM_JOYSTICK_INPUT_KEYBOARD |
-                                        LIBSPECTRUM_JOYSTICK_INPUT_JOYSTICK_1 );
     error = get_joystick_type_v1( snap, ( header[29] & 0xc0 ) >> 6 );
     if( error ) return error;
 
@@ -727,15 +680,23 @@ read_blocks( const libspectrum_byte *buffer, size_t buffer_length,
 	     libspectrum_snap *snap, int version, int compressed )
 {
   const libspectrum_byte *end, *next_block;
+  int page_offset;
 
   end = buffer + buffer_length; next_block = buffer;
+
+  /* Spectaculator 6.1 wrote Scorpion RAM banks as pages 0-15 rather than
+     the conventional Z80 page numbers 3-18.  Recognise only its complete
+     sixteen-page layout so that a stray page 0 in a corrupt snapshot does
+     not change the interpretation of all the other pages. */
+  page_offset = spectaculator_61_scorpion_pages( buffer, buffer_length,
+                                                 snap, version ) ? 3 : 0;
 
   while( next_block < end ) {
 
     libspectrum_error error;
 
     error = read_block( next_block, snap, &next_block, end, version,
-			compressed );
+			compressed, page_offset );
 
     /* If it looks like some .slt data, try and parse that. That should
        then be the end of the file */
@@ -760,6 +721,44 @@ read_blocks( const libspectrum_byte *buffer, size_t buffer_length,
   }
 
   return LIBSPECTRUM_ERROR_NONE;
+}
+
+static int
+spectaculator_61_scorpion_pages( const libspectrum_byte *buffer,
+                                 size_t buffer_length,
+                                 libspectrum_snap *snap, int version )
+{
+  const libspectrum_byte *ptr, *end;
+  unsigned int pages = 0;
+  int count = 0;
+
+  if( version < 2 ||
+      libspectrum_snap_machine( snap ) != LIBSPECTRUM_MACHINE_SCORP )
+    return 0;
+
+  ptr = buffer; end = buffer + buffer_length;
+
+  while( ptr < end ) {
+    size_t length;
+    int page;
+
+    if( end - ptr < 3 ) return 0;
+
+    length = ptr[0] + ptr[1] * 0x100;
+    page = ptr[2];
+
+    if( page > 15 || ( pages & ( 1U << page ) ) ) return 0;
+
+    pages |= 1U << page;
+    count++;
+
+    if( length == 0xffff ) length = 0x4000;
+    if( end - ptr - 3 < (ptrdiff_t)length ) return 0;
+
+    ptr += 3 + length;
+  }
+
+  return count == 16 && pages == 0xffffU;
 }
 
 static libspectrum_error
@@ -908,7 +907,7 @@ read_slt( libspectrum_snap *snap, const libspectrum_byte **next_block,
 static libspectrum_error
 read_block( const libspectrum_byte *buffer, libspectrum_snap *snap,
 	    const libspectrum_byte **next_block, const libspectrum_byte *end,
-	    int version, int compressed )
+	    int version, int compressed, int page_offset )
 {
   libspectrum_error error;
   libspectrum_byte *uncompressed;
@@ -935,6 +934,8 @@ read_block( const libspectrum_byte *buffer, libspectrum_snap *snap,
 			   end );
     if( error != LIBSPECTRUM_ERROR_NONE ) return error;
 
+    page += page_offset;
+
     if( page <= 0 || page > 18 ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
 			       "read_block: unknown page %d", page );
@@ -942,13 +943,26 @@ read_block( const libspectrum_byte *buffer, libspectrum_snap *snap,
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
-    /* If it is an Interface 1 ROM page put it in the appropriate structure */
+    /* Z80 memory pages are always 16K. For Interface 1 page 1, interpret a
+       zero-filled upper half as padding for an 8K ROM; otherwise retain the
+       complete 16K ROM. */
     if( page == 1 && libspectrum_snap_interface1_active( snap ) ) {
-      libspectrum_byte *chunk = libspectrum_new( libspectrum_byte, 0x4000 );
-      memcpy( chunk, uncompressed, 0x4000 );
+      size_t rom_length = 0x2000;
+      libspectrum_byte *chunk;
+      size_t i;
+
+      for( i = 0x2000; i < 0x4000; i++ ) {
+        if( uncompressed[i] ) {
+          rom_length = 0x4000;
+          break;
+        }
+      }
+
+      chunk = libspectrum_new( libspectrum_byte, rom_length );
+      memcpy( chunk, uncompressed, rom_length );
       libspectrum_snap_set_interface1_custom_rom( snap, 1 );
       libspectrum_snap_set_interface1_rom( snap, 0, chunk );
-      libspectrum_snap_set_interface1_rom_length( snap, 0, 0x4000 );
+      libspectrum_snap_set_interface1_rom_length( snap, 0, rom_length );
       libspectrum_free( uncompressed );
       return LIBSPECTRUM_ERROR_NONE;
     }
@@ -1113,16 +1127,6 @@ read_v2_block( const libspectrum_byte *buffer, libspectrum_byte **block,
 {
   size_t length2;
 
-  /* read_blocks() only guarantees that buffer < end, so the three header
-     bytes below could reach up to two bytes past it. Every length check
-     further down is expressed relative to these values, so they have to be
-     validated before anything else. */
-  if( end - buffer < 3 ) {
-    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			     "read_v2_block: not enough data in buffer" );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
-
   length2 = buffer[0] + buffer[1] * 0x100;
   (*page) = buffer[2];
 
@@ -1238,6 +1242,10 @@ libspectrum_z80_write2( libspectrum_buffer *buffer, int *out_flags,
 
   /* .z80 format doesn't save the uSource state at all */
   if( libspectrum_snap_usource_active( snap ) )
+    *out_flags |= LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS;
+
+  /* .z80 format doesn't save the uSpeech state at all */
+  if( libspectrum_snap_uspeech_active( snap ) )
     *out_flags |= LIBSPECTRUM_FLAG_SNAPSHOT_MAJOR_INFO_LOSS;
 
   /* .z80 format doesn't save the DISCiPLE state well but we don't support
@@ -1580,7 +1588,8 @@ write_extended_header( libspectrum_buffer *buffer, int *flags,
     libspectrum_buffer_write_word( buffer, if2_left_u );
     libspectrum_buffer_write_word( buffer, if2_left_f );
   } else {
-    for( i=0; i<20; i++ ) libspectrum_buffer_write_byte( buffer, '\0' );
+    static const libspectrum_byte zeros[20] = { 0 };
+    libspectrum_buffer_write( buffer, zeros, sizeof( zeros ) );
   }
 
   /* MGT type */
@@ -1589,7 +1598,8 @@ write_extended_header( libspectrum_buffer *buffer, int *flags,
     libspectrum_buffer_write_byte( buffer, 0x00 ); /* DISCiPLE inhibitor */
     libspectrum_buffer_write_byte( buffer, 0x00 ); /* DISCiPLE pageable */
   } else {
-    for( i=52; i<55; i++ ) libspectrum_buffer_write_byte( buffer, '\0' );
+    static const libspectrum_byte zeros[3] = { 0 };
+    libspectrum_buffer_write( buffer, zeros, sizeof( zeros ) );
   }
 
   if( second_memory_port ) {
@@ -1851,7 +1861,8 @@ compress_block( libspectrum_byte **dest, size_t *dest_length,
 	/* If not, just output the bytes */
 	libspectrum_make_room( dest, run_length, &out_ptr, dest_length );
 
-	while(run_length--) *out_ptr++ = repeated;
+	memset( out_ptr, repeated, run_length );
+	out_ptr += run_length;
 
       }
 
@@ -1908,7 +1919,8 @@ uncompress_block( libspectrum_byte **dest, size_t *dest_length,
 
       libspectrum_make_room( dest, run_length, &out_ptr, dest_length );
 
-      while(run_length--) *out_ptr++ = repeated;
+      memset( out_ptr, repeated, run_length );
+      out_ptr += run_length;
 
     } else {
 

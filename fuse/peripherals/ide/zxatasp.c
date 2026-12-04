@@ -23,11 +23,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger/debugger.h"
 #include "ide.h"
@@ -38,7 +38,7 @@
 #include "periph.h"
 #include "settings.h"
 #include "ui/ui.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "zxatasp.h"
 
 /* A 16KB memory chunk accessible by the Z80 when /ROMCS is low */
@@ -498,7 +498,7 @@ zxatasp_snapshot_enabled( libspectrum_snap *snap )
 static void
 zxatasp_from_snapshot( libspectrum_snap *snap )
 {
-  size_t i, page, pages;
+  size_t i, page;
 
   if( !libspectrum_snap_zxatasp_active( snap ) ) return;
 
@@ -517,12 +517,7 @@ zxatasp_from_snapshot( libspectrum_snap *snap )
     set_zxatasp_bank( page );
   }
 
-  /* See zxcf_from_snapshot(): the page count comes from the snapshot and
-     indexes both libspectrum's zxatasp_ram[] and our ZXATASPMEM[]. */
-  pages = libspectrum_snap_zxatasp_pages( snap );
-  if( pages > ZXATASP_PAGES ) pages = ZXATASP_PAGES;
-
-  for( i = 0; i < pages; i++ )
+  for( i = 0; i < libspectrum_snap_zxatasp_pages( snap ); i++ )
     if( libspectrum_snap_zxatasp_ram( snap, i ) )
       memcpy( ZXATASPMEM[ i ], libspectrum_snap_zxatasp_ram( snap, i ),
 	      ZXATASP_PAGE_LENGTH );
@@ -580,6 +575,7 @@ zxatasp_unittest( void )
   int old_setting = settings_current.zxatasp_active;
 
   settings_current.zxatasp_active = 1;
+  zxatasp_activate();
 
   zxatasp_portC_write( 0xfeff, 0x40 );
   r += unittests_assert_16k_page( 0x0000, zxatasp_memory_source, 0 );

@@ -1,5 +1,5 @@
 /* zip.h: Routines for accessing zip archives
-   Copyright (c) 2012 Sergio Baldoví
+   Copyright (c) 2012,2021 Sergio Baldoví
 
    Based on zip routines from ZXDS.
    Copyright (c) 2010 Patrik Rak
@@ -163,7 +163,8 @@ libspectrum_zip_next( struct libspectrum_zip *zip, zip_stat *info );
 
 libspectrum_error
 libspectrum_zip_read( struct libspectrum_zip *zip,
-                      libspectrum_byte **buffer, size_t *size );
+                      libspectrum_byte **buffer, size_t *size,
+                      size_t max_size );
 
 int
 libspectrum_zip_locate( struct libspectrum_zip *zip, const char *filename,

@@ -1,5 +1,5 @@
 /* timer.c: Speed routines for Fuse
-   Copyright (c) 1999-2017 Philip Kendall, Marek Januszewski, Fredrick Meunier
+   Copyright (c) 1999-2026 Philip Kendall, Marek Januszewski, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,10 +21,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "event.h"
 #include "infrastructure/startup_manager.h"
+#include "movie.h"
 #include "phantom_typist.h"
 #include "settings.h"
 #include "sound.h"
@@ -38,8 +39,12 @@ static void timer_frame_callback_sound( libspectrum_dword last_tstates );
  * Routines for estimating emulation speed
  */
 
-/* The actual time at the end of each of the last 10 emulated seconds */
-static double stored_times[10];
+/* Number of one-second speed samples kept for the rolling speed estimate */
+#define TIMER_SPEED_HISTORY_SAMPLES 10
+
+/* The actual time at the end of each of the last TIMER_SPEED_HISTORY_SAMPLES
+   emulated seconds */
+static double stored_times[TIMER_SPEED_HISTORY_SAMPLES];
 
 /* Which is the next entry in 'stored_times' that we will update */
 static size_t next_stored_time;
@@ -71,14 +76,14 @@ timer_estimate_speed( void )
   current_time = timer_get_time();
   if( current_time < 0 ) return 1;
 
-  if( samples < 10 ) {
+  if( samples < TIMER_SPEED_HISTORY_SAMPLES ) {
 
     /* If we don't have enough data, assume we're running at the desired
        speed :-) */
     current_speed = settings_current.emulation_speed;
 
   } else {
-    current_speed = 10 * 100 /
+    current_speed = TIMER_SPEED_HISTORY_SAMPLES * 100 /
                       ( current_time - stored_times[ next_stored_time ] );
   }
 
@@ -86,7 +91,7 @@ timer_estimate_speed( void )
 
   stored_times[ next_stored_time ] = current_time;
 
-  next_stored_time = ( next_stored_time + 1 ) % 10;
+  next_stored_time = ( next_stored_time + 1 ) % TIMER_SPEED_HISTORY_SAMPLES;
   frames_until_update = 
     ( machine_current->timings.processor_speed /
     machine_current->timings.tstates_per_frame ) - 1;
@@ -137,15 +142,16 @@ timer_register_startup( void )
                             timer_end );
 }
 
-
-/* Blocking socket-style sound based timer */
+/* Audio backpressure belongs to the actual production boundary: callback
+   backends admit the exact PCM batch before synthesis advances, while blocking
+   backends retain their writer pacing. Do not reserve a hypothetical complete
+   emulation frame here. */
 static void
 timer_frame_callback_sound( libspectrum_dword last_tstates )
 {
   event_add( last_tstates + machine_current->timings.tstates_per_frame,
              timer_event );
 }
-  
 
 void
 timer_start_fastloading( void )
@@ -218,7 +224,13 @@ timer_frame( libspectrum_dword last_tstates, int event GCC_UNUSED,
     tstates = ( ( difference + TEN_MS / 1000.0 ) *
 		machine_current->timings.processor_speed
 		) * speed + 0.5;
-  
+
+    /* If speed is very large, tstates can also get very large; cap it to
+       avoid any potential overflows */
+    if( tstates > 1 << 30 ) {
+      tstates = 1 << 30;
+    }
+
     event_add( last_tstates + tstates, timer_event );
 
     start_time = current_time + TEN_MS / 1000.0;

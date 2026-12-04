@@ -1,5 +1,5 @@
 /* tc2048.c: Timex TC2048 specific routines
-   Copyright (c) 1999-2015 Philip Kendall, Fredrick Meunier
+   Copyright (c) 1999-2021 Philip Kendall, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,11 +21,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "machine.h"
 #include "machines.h"
@@ -38,7 +38,7 @@
 #include "spec48.h"
 #include "tc2068.h"
 
-static int tc2048_reset( void );
+static int tc2048_reset( int hard_reset, libspectrum_snap *snap );
 
 int
 tc2048_port_from_ula( libspectrum_word port )
@@ -72,13 +72,13 @@ int tc2048_init( fuse_machine_info *machine )
 }
 
 static int
-tc2048_reset( void )
+tc2048_reset( int hard_reset, libspectrum_snap *snap )
 {
   size_t i, j;
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_tc2048,
-                            settings_default.rom_tc2048, 0x4000 );
+                            settings_default.rom_tc2048, 0x4000, snap );
   if( error ) return error;
 
   /* 0x0000: ROM 0 */
@@ -132,7 +132,7 @@ tc2048_reset( void )
       exrom_page->page_num = i;
     }
 
-  tc2068_tc2048_common_reset();
+  tc2068_tc2048_common_reset( hard_reset );
 
   return 0;
 }

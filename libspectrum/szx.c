@@ -1,5 +1,5 @@
 /* szx.c: Routines for .szx snapshots
-   Copyright (c) 1998-2016 Philip Kendall, Fredrick Meunier, Stuart Brady
+   Copyright (c) 1998-2026 Philip Kendall, Fredrick Meunier, Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -86,11 +86,6 @@ static const libspectrum_word ZXSTRF_COMPRESSED = 1;
 #define ZXSTBID_AY "AY\0\0"
 static const libspectrum_byte ZXSTAYF_FULLERBOX = 1;
 static const libspectrum_byte ZXSTAYF_128AY = 2;
-
-/* Non-standard chunk: second AY-3-8912 chip (TurboSound). Not part of the
-   real SZX spec - only ever written/read by this core, for round-tripping
-   save states/rewind. Standard SZX readers safely skip unknown chunks. */
-#define ZXSTBID_AY2 "AY2\0"
 
 #define ZXSTBID_MULTIFACE "MFCE"
 static const libspectrum_byte ZXSTMF_PAGEDIN = 1;
@@ -255,7 +250,7 @@ typedef libspectrum_error (*read_chunk_fn)( libspectrum_snap *snap,
                                             szx_context *ctx );
 
 static libspectrum_error
-write_file_header( libspectrum_buffer *buffer, int *out_flags,
+write_file_header( libspectrum_buffer *buffer, int *out_flags GCC_UNUSED,
                    libspectrum_snap *snap );
 
 static void
@@ -293,9 +288,6 @@ static void
 write_ay_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
                 libspectrum_snap *snap );
 static void
-write_ay2_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-                 libspectrum_snap *snap );
-static void
 write_scld_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
                   libspectrum_snap *snap );
 static void
@@ -319,7 +311,7 @@ write_atrp_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
 static void
 write_zxcf_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 		  libspectrum_snap *snap );
-static void
+static libspectrum_error
 write_cfrp_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
                   libspectrum_snap *snap, int page, int compress );
 static void
@@ -347,8 +339,8 @@ static void
 write_zmmc_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 		  libspectrum_snap *snap );
 static void
-write_uspe_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-		  libspectrum_snap *snap );
+write_uspeech_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
+                     libspectrum_snap *snap );
 
 #ifdef HAVE_ZLIB_H
 
@@ -377,7 +369,7 @@ write_dmrp_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
                   libspectrum_snap *snap, int page, int compress );
 static void
 write_zxpr_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-		  int *out_flags, libspectrum_snap *snap );
+		  int *out_flags GCC_UNUSED, libspectrum_snap *snap );
 static void
 write_covx_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
                   libspectrum_snap *snap );
@@ -473,7 +465,6 @@ read_atrp_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  libspectrum_free( libspectrum_snap_zxatasp_ram( snap, page ) );
   libspectrum_snap_set_zxatasp_ram( snap, page, data );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -503,35 +494,6 @@ read_ay_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
   for( i = 0; i < 16; i++ ) {
     libspectrum_snap_set_ay_registers( snap, i, **buffer ); (*buffer)++;
-  }
-
-  return LIBSPECTRUM_ERROR_NONE;
-}
-
-static libspectrum_error
-read_ay2_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
-	        const libspectrum_byte **buffer,
-	        const libspectrum_byte *end GCC_UNUSED, size_t data_length,
-                szx_context *ctx GCC_UNUSED )
-{
-  size_t i;
-
-  if( data_length != 18 ) {
-    libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
-			     "szx_read_ay2_chunk: unknown length %lu",
-			     (unsigned long)data_length );
-    return LIBSPECTRUM_ERROR_UNKNOWN;
-  }
-
-  libspectrum_snap_set_turbosound_active( snap, 1 );
-
-  /* Which chip the NedoPC select latch was pointing at (0 = A, 1 = B) */
-  libspectrum_snap_set_out_ay2_active_chip( snap, **buffer & 1 ); (*buffer)++;
-
-  libspectrum_snap_set_out_ay2_registerport( snap, **buffer ); (*buffer)++;
-
-  for( i = 0; i < 16; i++ ) {
-    libspectrum_snap_set_ay2_registers( snap, i, **buffer ); (*buffer)++;
   }
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -594,6 +556,7 @@ read_b128_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 				 __FILE__,
 				 (unsigned long)expected_length,
 				 (unsigned long)uncompressed_length );
+	libspectrum_free( rom_data );
 	return LIBSPECTRUM_ERROR_UNKNOWN;
       }
 
@@ -626,7 +589,6 @@ read_b128_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
   }
 
-  libspectrum_free( libspectrum_snap_beta_rom( snap, 0 ) );
   libspectrum_snap_set_beta_rom( snap, 0, rom_data );
 
   /* Skip any extra data (most likely a custom ROM) */
@@ -639,7 +601,7 @@ static libspectrum_error
 read_covx_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 		 const libspectrum_byte **buffer,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
-		 szx_context *ctx )
+		 szx_context *ctx GCC_UNUSED )
 {
   if( data_length != 4 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
@@ -658,7 +620,7 @@ read_covx_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 }
 
 static libspectrum_error
-read_crtr_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
+read_crtr_chunk( libspectrum_snap *snap GCC_UNUSED, libspectrum_word version GCC_UNUSED,
 		 const libspectrum_byte **buffer,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx )
@@ -683,13 +645,12 @@ read_crtr_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
     libspectrum = strstr( custom, libspectrum_string );
     if( libspectrum ) {
-      int v[3];
-      size_t matches;
+      int matches, v1, v2, v3;
       libspectrum += strlen( libspectrum_string );
-      matches = libspectrum_parse_dotted_version( libspectrum, v, 3 );
+      matches = sscanf( libspectrum, "%d.%d.%d", &v1, &v2, &v3 );
       if( matches == 3 ) {
-        if( v[0] == 0 ) {
-          if( v[1] < 5 || ( v[1] == 5 && v[2] == 0 ) ) {
+        if( v1 == 0 ) {
+          if( v2 < 5 || ( v2 == 5 && v3 == 0 ) ) {
             ctx->swap_af = 1;
           }
         }
@@ -800,6 +761,7 @@ read_opus_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 			       __FILE__, 
                                (unsigned long)expected_length,
                                (unsigned long)uncompressed_length );
+      libspectrum_free( ram_data );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
@@ -810,7 +772,7 @@ read_opus_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
       error = libspectrum_zlib_inflate( *buffer, disc_rom_length, &rom_data,
                                         &uncompressed_length );
-      if( error ) return error;
+      if( error ) { libspectrum_free( ram_data ); return error; }
 
       expected_length = 0x2000;
 
@@ -822,6 +784,8 @@ read_opus_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
                                  __FILE__, 
                                  (unsigned long)expected_length,
                                  (unsigned long)uncompressed_length );
+        libspectrum_free( ram_data );
+        libspectrum_free( rom_data );
         return LIBSPECTRUM_ERROR_UNKNOWN;
       }
 
@@ -894,7 +858,6 @@ read_opus_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
   }
 
   libspectrum_snap_set_opus_ram( snap, 0, ram_data );
-  libspectrum_free( libspectrum_snap_opus_rom( snap, 0 ) );
   libspectrum_snap_set_opus_rom( snap, 0, rom_data );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -992,6 +955,7 @@ read_plsd_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 			       __FILE__, 
                                (unsigned long)expected_length,
                                (unsigned long)uncompressed_length );
+      libspectrum_free( ram_data );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
@@ -1002,7 +966,10 @@ read_plsd_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
       error = libspectrum_zlib_inflate( *buffer, disc_rom_length, &rom_data,
                                         &uncompressed_length );
-      if( error ) return error;
+      if( error ) {
+        libspectrum_free( ram_data );
+        return error;
+      }
 
       if( uncompressed_length != expected_length ) {
         libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
@@ -1012,6 +979,8 @@ read_plsd_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
                                  __FILE__, 
                                  (unsigned long)expected_length,
                                  (unsigned long)uncompressed_length );
+        libspectrum_free( ram_data );
+        libspectrum_free( rom_data );
         return LIBSPECTRUM_ERROR_UNKNOWN;
       }
 
@@ -1079,7 +1048,6 @@ read_plsd_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
   }
 
   libspectrum_snap_set_plusd_ram( snap, 0, ram_data );
-  libspectrum_free( libspectrum_snap_plusd_rom( snap, 0 ) );
   libspectrum_snap_set_plusd_rom( snap, 0, rom_data );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -1107,7 +1075,6 @@ read_cfrp_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  libspectrum_free( libspectrum_snap_zxcf_ram( snap, page ) );
   libspectrum_snap_set_zxcf_ram( snap, page, data );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -1115,7 +1082,7 @@ read_cfrp_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
 static libspectrum_error
 read_side_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
-		 const libspectrum_byte **buffer,
+		 const libspectrum_byte **buffer GCC_UNUSED,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx GCC_UNUSED )
 {
@@ -1176,7 +1143,7 @@ add_joystick( libspectrum_snap *snap, libspectrum_joystick type, int inputs )
 }
 
 static libspectrum_error
-read_joy_chunk( libspectrum_snap *snap, libspectrum_word version,
+read_joy_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 		 const libspectrum_byte **buffer,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx GCC_UNUSED )
@@ -1328,7 +1295,7 @@ read_keyb_chunk( libspectrum_snap *snap, libspectrum_word version,
 }
 
 static libspectrum_error
-read_amxm_chunk( libspectrum_snap *snap, libspectrum_word version,
+read_amxm_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 		 const libspectrum_byte **buffer,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx GCC_UNUSED )
@@ -1384,7 +1351,6 @@ read_ramp_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  libspectrum_free( libspectrum_snap_pages( snap, page ) );
   libspectrum_snap_set_pages( snap, page, data );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -1548,21 +1514,6 @@ read_zxat_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
   libspectrum_snap_set_zxatasp_port_b( snap, **buffer ); (*buffer)++;
   libspectrum_snap_set_zxatasp_port_c( snap, **buffer ); (*buffer)++;
   libspectrum_snap_set_zxatasp_control( snap, **buffer ); (*buffer)++;
-
-  /* This is a raw byte from the file but indexes zxatasp_ram[], which has
-     SNAPSHOT_ZXATASP_PAGES entries. zxatasp_from_snapshot() walks 0 ..
-     pages-1 and memcpy()s through whatever pointer it finds, so a count
-     above the array size reads garbage pointers past the end of it and
-     copies a page through them into an equally out-of-range ZXATASPMEM
-     slot. read_atrp_chunk() already range-checks the page *index*; the
-     count needs the same treatment. */
-  if( **buffer > SNAPSHOT_ZXATASP_PAGES ) {
-    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			     "%s:read_zxat_chunk: unknown page count %d",
-			     __FILE__, (int)**buffer );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
-
   libspectrum_snap_set_zxatasp_pages( snap, **buffer ); (*buffer)++;
   libspectrum_snap_set_zxatasp_current_page( snap, **buffer ); (*buffer)++;
 
@@ -1590,17 +1541,6 @@ read_zxcf_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
   libspectrum_snap_set_zxcf_upload( snap, flags & ZXSTZXCFF_UPLOAD );
 
   libspectrum_snap_set_zxcf_memctl( snap, **buffer ); (*buffer)++;
-
-  /* As in read_zxat_chunk(): a raw byte here indexes zxcf_ram[], which has
-     SNAPSHOT_ZXCF_PAGES entries, and zxcf_from_snapshot() memcpy()s a page
-     through every pointer it reads up to this count. */
-  if( **buffer > SNAPSHOT_ZXCF_PAGES ) {
-    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			     "%s:read_zxcf_chunk: unknown page count %d",
-			     __FILE__, (int)**buffer );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
-
   libspectrum_snap_set_zxcf_pages( snap, **buffer ); (*buffer)++;
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -1666,10 +1606,10 @@ read_if1_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
                                  __FILE__, 
                                  (unsigned long)expected_length,
                                  (unsigned long)uncompressed_length );
+        libspectrum_free( rom_data );
         return LIBSPECTRUM_ERROR_UNKNOWN;
       }
 
-      libspectrum_free( libspectrum_snap_interface1_rom( snap, 0 ) );
       libspectrum_snap_set_interface1_rom( snap, 0, rom_data );
       libspectrum_snap_set_interface1_rom_length( snap, 0,
                                                   uncompressed_length );
@@ -1689,7 +1629,7 @@ read_if1_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
     } else {
 
-      if( data_length < 40 + expected_length ) {
+      if( data_length < (size_t)40 + expected_length ) {
         libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
                                  "%s:read_if1_chunk: length %lu too short, "
                                  "expected %lu" ,
@@ -1743,7 +1683,7 @@ szx_extract_roms( libspectrum_snap *snap, libspectrum_byte *rom_data,
   num_16k_roms = length / standard_rom_length;
   additional_rom_length = length % standard_rom_length;
 
-  for( i = 0; i < num_16k_roms; i++ )
+  for( i = 0; i < (int)num_16k_roms; i++ )
     szx_set_custom_rom( snap, i, rom_data + (i * standard_rom_length), standard_rom_length );
 
   /* Timex 2068 machines have a 16k and an 8k ROM, all other machines just have
@@ -1798,6 +1738,7 @@ read_rom_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
                                __FILE__, 
                                (unsigned long)expected_length,
                                (unsigned long)uncompressed_length );
+      libspectrum_free( rom_data );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
@@ -1877,7 +1818,7 @@ read_rom_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 }
 
 static libspectrum_error
-read_zxpr_chunk( libspectrum_snap *snap, libspectrum_word version,
+read_zxpr_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 		 const libspectrum_byte **buffer,
 		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx GCC_UNUSED )
@@ -1898,9 +1839,11 @@ read_zxpr_chunk( libspectrum_snap *snap, libspectrum_word version,
 }
 
 static libspectrum_error
-read_if2r_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
-		 const libspectrum_byte **buffer,
-		 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
+read_if2r_chunk( libspectrum_snap *snap GCC_UNUSED,
+                 libspectrum_word version GCC_UNUSED,
+		 const libspectrum_byte **buffer GCC_UNUSED,
+		 const libspectrum_byte *end GCC_UNUSED,
+                 size_t data_length GCC_UNUSED,
                  szx_context *ctx GCC_UNUSED )
 {
 
@@ -1933,7 +1876,6 @@ read_if2r_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
   libspectrum_snap_set_interface2_active( snap, 1 );
 
-  libspectrum_free( libspectrum_snap_interface2_rom( snap, 0 ) );
   libspectrum_snap_set_interface2_rom( snap, 0, buffer2 );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -1980,11 +1922,9 @@ read_dock_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
   if( flags & ZXSTDOCKF_EXROMDOCK ) {
     libspectrum_snap_set_dock_ram( snap, page, writeable );
-    libspectrum_free( libspectrum_snap_dock_cart( snap, page ) );
     libspectrum_snap_set_dock_cart( snap, page, data );
   } else {
     libspectrum_snap_set_exrom_ram( snap, page, writeable );
-    libspectrum_free( libspectrum_snap_exrom_cart( snap, page ) );
     libspectrum_snap_set_exrom_cart( snap, page, data );
   }
 
@@ -2044,6 +1984,7 @@ read_divxxx_chunk( libspectrum_snap *snap, const libspectrum_byte **buffer,
                                __FILE__,
                                (unsigned long)expected_length,
                                (unsigned long)uncompressed_length );
+      libspectrum_free( eprom_data );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
@@ -2462,6 +2403,7 @@ read_mfce_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
                                __FILE__,
                                (unsigned long)expected_ram_length,
                                (unsigned long)uncompressed_length );
+      libspectrum_free( ram_data );
       return LIBSPECTRUM_ERROR_UNKNOWN;
     }
 
@@ -2504,7 +2446,7 @@ read_mfce_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 
 static libspectrum_error
 read_zmmc_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
-                 const libspectrum_byte **buffer,
+                 const libspectrum_byte **buffer GCC_UNUSED,
                  const libspectrum_byte *end GCC_UNUSED, size_t data_length,
                  szx_context *ctx GCC_UNUSED )
 {
@@ -2521,16 +2463,16 @@ read_zmmc_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
 }
 
 static libspectrum_error
-read_uspe_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
-                 const libspectrum_byte **buffer,
-                 const libspectrum_byte *end GCC_UNUSED, size_t data_length,
-                 szx_context *ctx GCC_UNUSED )
+read_uspeech_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
+                    const libspectrum_byte **buffer,
+                    const libspectrum_byte *end GCC_UNUSED, size_t data_length,
+                    szx_context *ctx GCC_UNUSED )
 {
   libspectrum_byte paged;
 
   if( data_length != 1 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
-                             "%s:read_uspe_chunk: unknown length %lu",
+                             "%s:read_uspeech_chunk: unknown length %lu",
                              __FILE__, (unsigned long)data_length );
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }
@@ -2538,6 +2480,7 @@ read_uspe_chunk( libspectrum_snap *snap, libspectrum_word version GCC_UNUSED,
   paged = *(*buffer)++;
 
   libspectrum_snap_set_uspeech_paged( snap, paged );
+
   libspectrum_snap_set_uspeech_active( snap, 1 );
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -2565,7 +2508,6 @@ struct read_chunk_t {
 static struct read_chunk_t read_chunks[] = {
 
   { ZXSTBID_AY,		         read_ay_chunk   },
-  { ZXSTBID_AY2,	         read_ay2_chunk  },
   { ZXSTBID_BETA128,	         read_b128_chunk },
   { ZXSTBID_BETADISK,	         skip_chunk      },
   { ZXSTBID_COVOX,	         read_covx_chunk },
@@ -2602,7 +2544,7 @@ static struct read_chunk_t read_chunks[] = {
   { ZXSTBID_SPECTRANETFLASHPAGE, read_snef_chunk },
   { ZXSTBID_SPECTRANETRAMPAGE,   read_sner_chunk },
   { ZXSTBID_TIMEXREGS,	         read_scld_chunk },
-  { ZXSTBID_USPEECH,	         read_uspe_chunk },
+  { ZXSTBID_USPEECH,	         read_uspeech_chunk },
   { ZXSTBID_Z80REGS,	         read_z80r_chunk },
   { ZXSTBID_ZXATASPRAMPAGE,      read_atrp_chunk },
   { ZXSTBID_ZXATASP,	         read_zxat_chunk },
@@ -2646,14 +2588,7 @@ read_chunk( libspectrum_snap *snap, libspectrum_word version,
   error = read_chunk_header( id, &data_length, buffer, end );
   if( error ) return error;
 
-  /* Hack to keep all snapshots with the same size*/
-  if (memcmp(id, "\xFF\xFF\xFF\xFF", 4) == 0)
-  {
-    *buffer = end;
-    return LIBSPECTRUM_ERROR_NONE;
-  }
-
-  if( end - *buffer < data_length ) {
+  if( (size_t)( end - *buffer ) < data_length ) {
     libspectrum_print_error(
       LIBSPECTRUM_ERROR_CORRUPT,
       "szx_read_chunk: chunk length goes beyond end of file"
@@ -2813,18 +2748,6 @@ libspectrum_szx_read( libspectrum_snap *snap, const libspectrum_byte *buffer,
   ctx->swap_af = 0;
 
   while( buffer < end ) {
-    /* This core pads fixed-size savestates (and auto-size states that have
-       shrunk below the frontend's frozen buffer size) with 0xFF - see
-       retro_serialize(). A pad tail of 8+ bytes is caught as the fake
-       0xFFFFFFFF chunk id inside read_chunk(), but a tail shorter than a
-       chunk header would fail read_chunk_header(); accept any all-0xFF
-       tail as clean end-of-snapshot. Chunk ids are ASCII fourCCs, so a
-       0xFF lead byte can never start a real chunk. */
-    if( *buffer == 0xFF ) {
-      const libspectrum_byte *pad = buffer;
-      while( pad < end && *pad == 0xFF ) pad++;
-      if( pad == end ) break;
-    }
     error = read_chunk( snap, version, &buffer, end, ctx );
     if( error ) {
       libspectrum_free( ctx );
@@ -2897,17 +2820,6 @@ libspectrum_szx_write( libspectrum_buffer *buffer, int *out_flags,
       libspectrum_snap_melodik_active( snap ) ||
       capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_AY ) {
     write_ay_chunk( buffer, block_data, snap );
-
-    /* Written under the same condition as the primary AY chip above (not
-       ay_turbosound_enabled, which can change mid-session via the
-       fuse_turbosound core option without a content reload): frontends
-       size their rewind ring buffer once from the first
-       retro_serialize_size() call and never resize it, so a snapshot
-       whose size depends on a live-toggleable option can grow after that
-       point and silently break the rewind buffer. Tying this chunk to the
-       same, session-constant condition as chip A keeps the size stable
-       regardless of whether TurboSound is actually turned on. */
-    write_ay2_chunk( buffer, block_data, snap );
   }
 
   if( capabilities & ( LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_MEMORY |
@@ -2931,7 +2843,11 @@ libspectrum_szx_write( libspectrum_buffer *buffer, int *out_flags,
     write_zxcf_chunk( buffer, block_data, snap );
 
     for( i = 0; i < libspectrum_snap_zxcf_pages( snap ); i++ ) {
-      write_cfrp_chunk( buffer, block_data, snap, i, compress );
+      error = write_cfrp_chunk( buffer, block_data, snap, i, compress );
+      if( error != LIBSPECTRUM_ERROR_NONE ) {
+        libspectrum_buffer_free( block_data );
+        return error;
+      }
     }
   }
 
@@ -2989,16 +2905,9 @@ libspectrum_szx_write( libspectrum_buffer *buffer, int *out_flags,
     }
   }
 
-  /* Written unconditionally (like write_joy_chunk() below), not gated on
-     kempston_mouse_active: this core's Kempston Mouse peripheral can be
-     connected/disconnected mid-session via retro_set_controller_port_device(),
-     and frontends size their rewind ring buffer once from the first
-     retro_serialize_size() call, never resizing it - a snapshot that only
-     sometimes carries this chunk makes the reported size grow the first
-     time the mouse is connected, which silently breaks the rewind buffer
-     from that point on. write_amxm_chunk() already encodes "no mouse" as
-     ZXSTM_NONE, so writing it unconditionally is lossless. */
-  write_amxm_chunk( buffer, block_data, snap );
+  if( libspectrum_snap_kempston_mouse_active( snap ) ) {
+    write_amxm_chunk( buffer, block_data, snap );
+  }
 
   if( libspectrum_snap_simpleide_active( snap ) ) {
     write_side_chunk( buffer, block_data, snap );
@@ -3059,7 +2968,7 @@ libspectrum_szx_write( libspectrum_buffer *buffer, int *out_flags,
   }
 
   if( libspectrum_snap_uspeech_active( snap ) ) {
-    write_uspe_chunk( buffer, block_data, snap );
+    write_uspeech_chunk( buffer, block_data, snap );
   }
 
   libspectrum_buffer_free( block_data );
@@ -3068,7 +2977,7 @@ libspectrum_szx_write( libspectrum_buffer *buffer, int *out_flags,
 }
 
 static libspectrum_error
-write_file_header( libspectrum_buffer *buffer, int *out_flags,
+write_file_header( libspectrum_buffer *buffer, int *out_flags GCC_UNUSED,
                    libspectrum_snap *snap )
 {
   libspectrum_byte flags;
@@ -3232,7 +3141,7 @@ write_joystick( libspectrum_buffer *buffer, int *out_flags,
   int i;
   libspectrum_byte type = ZXJT_NONE;
 
-  for( i = 0; i < num_joysticks; i++ ) {
+  for( i = 0; i < (int)num_joysticks; i++ ) {
     if( libspectrum_snap_joystick_inputs( snap, i ) & connection ) {
       switch( libspectrum_snap_joystick_list( snap, i ) ) {
       case LIBSPECTRUM_JOYSTICK_CURSOR:
@@ -3283,7 +3192,7 @@ write_joy_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
   int i;
 
   flags = 0;
-  for( i = 0; i < num_joysticks; i++ ) {
+  for( i = 0; i < (int)num_joysticks; i++ ) {
     if( libspectrum_snap_joystick_list( snap, i ) ==
         LIBSPECTRUM_JOYSTICK_KEMPSTON )
       flags |= ZXSTJOYF_ALWAYSPORT31;
@@ -3336,7 +3245,7 @@ write_keyb_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
   
 static void
 write_zxpr_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-		  int *out_flags, libspectrum_snap *snap )
+		  int *out_flags GCC_UNUSED, libspectrum_snap *snap )
 {
   libspectrum_word flags;
 
@@ -3565,26 +3474,6 @@ write_ay_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 }
 
 static void
-write_ay2_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-                 libspectrum_snap *snap )
-{
-  size_t i;
-
-  /* Which chip the NedoPC select latch was pointing at (0 = A, 1 = B) */
-  libspectrum_buffer_write_byte( data,
-                                 libspectrum_snap_out_ay2_active_chip( snap ) );
-
-  libspectrum_buffer_write_byte( data,
-                                 libspectrum_snap_out_ay2_registerport( snap ) );
-
-  for( i = 0; i < 16; i++ )
-    libspectrum_buffer_write_byte( data,
-                                   libspectrum_snap_ay2_registers( snap, i ) );
-
-  write_chunk( buffer, ZXSTBID_AY2, data );
-}
-
-static void
 write_scld_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
                   libspectrum_snap *snap )
 {
@@ -3639,7 +3528,7 @@ write_b128_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 
 static int
 compress_data( libspectrum_buffer *dest, const libspectrum_byte *src_data,
-               size_t src_data_length, int compress )
+               size_t src_data_length, int compress GCC_UNUSED )
 {
   libspectrum_byte *compressed_data = NULL;
   int use_compression = 0;
@@ -3682,7 +3571,6 @@ write_if1_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
   libspectrum_word uncompressed_rom_length = 0;
   libspectrum_word flags = 0;
   int use_compression;
-  int i;
   libspectrum_byte drive_count = 8;
 
   if( libspectrum_snap_interface1_custom_rom( snap ) ) {
@@ -3726,10 +3614,13 @@ write_if1_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
   libspectrum_buffer_write_byte( data, drive_count );
 
   /* Skip 'reserved' data */
-  for( i = 0; i < 3; i++ ) libspectrum_buffer_write_byte( data, 0 );
+  {
+    static const libspectrum_byte zeros[32] = { 0 };
+    libspectrum_buffer_write( data, zeros, 3 );
 
-  /* Skip 'reserved' data */
-  for( i = 0; i < 8; i++ ) libspectrum_buffer_write_dword( data, 0 );
+    /* Skip 'reserved' data */
+    libspectrum_buffer_write( data, zeros, sizeof( zeros ) );
+  }
 
   libspectrum_buffer_write_word( data, uncompressed_rom_length );
 
@@ -3943,14 +3834,23 @@ write_zxcf_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
   write_chunk( buffer, ZXSTBID_ZXCF, data );
 }
 
-static void
+static libspectrum_error
 write_cfrp_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
                   libspectrum_snap *snap, int page, int compress )
 {
+  if( page >= SNAPSHOT_ZXCF_PAGES ) {
+        libspectrum_print_error( LIBSPECTRUM_ERROR_INVALID,
+                "%s:write_cfrp_chunk: page number %lu too high",
+              __FILE__, (unsigned long)page );
+        return LIBSPECTRUM_ERROR_INVALID;
+  }
+
   const libspectrum_byte *data = libspectrum_snap_zxcf_ram( snap, page );
 
   write_ram_page( buffer, block_data, ZXSTBID_ZXCFRAMPAGE, data, 0x4000, page,
                   compress, 0x00 );
+
+  return LIBSPECTRUM_ERROR_NONE;
 }
 
 #ifdef HAVE_ZLIB_H
@@ -3984,7 +3884,7 @@ write_if2r_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
 
 static void
 write_dock_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
-		  libspectrum_snap *snap, int exrom_dock,
+		  libspectrum_snap *snap GCC_UNUSED, int exrom_dock,
                   const libspectrum_byte *data, int page, int writeable,
                   int compress )
 {
@@ -3998,8 +3898,8 @@ write_dock_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
 }
 
 static void
-write_side_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
-		  libspectrum_snap *snap )
+write_side_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data GCC_UNUSED,
+		  libspectrum_snap *snap GCC_UNUSED )
 {
   write_chunk( buffer, ZXSTBID_SIMPLEIDE, NULL );
 }
@@ -4134,7 +4034,7 @@ write_dmrp_chunk( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
 
 static void
 write_snet_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-                  libspectrum_snap *snap, int compress )
+                  libspectrum_snap *snap, int compress GCC_UNUSED )
 {
   libspectrum_word flags = 0;
 
@@ -4290,7 +4190,7 @@ write_mfce_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 
 static libspectrum_error
 write_pltt_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-		  libspectrum_snap *snap, int compress )
+		  libspectrum_snap *snap, int compress GCC_UNUSED )
 {
   libspectrum_byte flags = 0;
 
@@ -4313,15 +4213,15 @@ write_pltt_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
 }
 
 static void
-write_zmmc_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-                  libspectrum_snap *snap )
+write_zmmc_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data GCC_UNUSED,
+                  libspectrum_snap *snap GCC_UNUSED )
 {
   write_chunk( buffer, ZXSTBID_ZXMMC, NULL );
 }
 
 static void
-write_uspe_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
-                  libspectrum_snap *snap )
+write_uspeech_chunk( libspectrum_buffer *buffer, libspectrum_buffer *data,
+                     libspectrum_snap *snap )
 {
   libspectrum_buffer_write_byte( data,
                                  libspectrum_snap_uspeech_paged( snap ) );

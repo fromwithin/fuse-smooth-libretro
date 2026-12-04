@@ -1,5 +1,5 @@
 /* wd_fdc.h: Western Digital floppy disk controller emulation
-   Copyright (c) 2003-2015 Stuart Brady, Fredrick Meunier, Philip Kendall,
+   Copyright (c) 2003-2021 Stuart Brady, Fredrick Meunier, Philip Kendall,
    Gergely Szasz
 
    This program is free software; you can redistribute it and/or modify
@@ -27,7 +27,7 @@
 #ifndef FUSE_WD_FDC_H
 #define FUSE_WD_FDC_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "event.h"
 #include "fdd.h"

@@ -1,5 +1,5 @@
 /* machine.h: Routines for handling the various machine types
-   Copyright (c) 1999-2011 Philip Kendall
+   Copyright (c) 1999-2016 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,15 +26,15 @@
 
 #include <stdlib.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "display.h"
-#include "peripherals/ay.h"
-#include "peripherals/covox.h"
-#include "peripherals/specdrum.h"
+#include "peripherals/sound/ay.h"
+#include "peripherals/sound/covox.h"
+#include "peripherals/sound/specdrum.h"
 #include "spectrum.h"
 
-typedef libspectrum_byte (*spectrum_unattached_port_fn)( libspectrum_word port );
+typedef libspectrum_byte (*spectrum_unattached_port_fn)( void );
 
 /* How long do things take to happen; fields are pulled from libspectrum
    via the libspectrum_timings_* functions */
@@ -61,7 +61,7 @@ typedef struct fuse_machine_info {
   const char *id;	/* Used to select from command line */
   int capabilities;	/* Capabilities of this machine */
 
-  int (*reset)(void);	/* Reset function */
+  int (*reset)(int hard_reset, libspectrum_snap *snap);	/* Reset function */
 
   int timex;      /* Timex machine (keyboard emulation/loading sounds etc.) */
 
@@ -77,7 +77,6 @@ typedef struct fuse_machine_info {
 						  attached to anything */
 
   ayinfo ay;		/* The AY-3-8912 chip */
-  ayinfo ay2;		/* Second AY-3-8912 chip (TurboSound) */
 
   specdrum_info specdrum; /* SpecDrum settings */
 
@@ -104,9 +103,18 @@ int machine_load_rom_bank_from_buffer( memory_page* bank_map, int page_num,
   unsigned char *buffer, size_t length, int custom );
 int machine_load_rom_bank( memory_page* bank_map, int page_num,
   const char *filename, const char *fallback, size_t expected_length );
+int machine_load_rom_bank_with_sizes( memory_page *bank_map, int page_num,
+  const char *filename, const char *fallback, const size_t *allowed_lengths,
+  size_t allowed_length_count, size_t *loaded_length );
+int machine_load_rom_bank_from_snapshot( memory_page* bank_map, int page_num,
+  unsigned char *buffer, size_t length, int custom );
+void machine_clear_snapshot_rom_bank( memory_page *bank_map, int page_num );
+void machine_clear_snapshot_rom_banks( void );
 int machine_load_rom( int page_num, const char *filename, const char *fallback,
-  size_t expected_length );
+  size_t expected_length, libspectrum_snap *snap );
 
 int machine_reset( int hard_reset );
+int machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap );
+int machine_select_from_snapshot( libspectrum_machine type, libspectrum_snap *snap );
 
 #endif			/* #ifndef FUSE_MACHINE_H */

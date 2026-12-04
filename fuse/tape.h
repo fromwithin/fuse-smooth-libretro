@@ -1,5 +1,5 @@
 /* tape.h: tape handling routines
-   Copyright (c) 1999-2016 Philip Kendall
+   Copyright (c) 1999-2017 Philip Kendall
    Copyright (c) 2015 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
@@ -25,7 +25,7 @@
 #ifndef FUSE_TAPE_H
 #define FUSE_TAPE_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 void tape_register_startup( void );
 
@@ -51,6 +51,7 @@ int tape_do_play( int autoplay );
 int tape_toggle_play( int autoplay );
 
 void tape_next_edge( libspectrum_dword last_tstates, int from_acceleration );
+int tape_unittest( void );
 
 int tape_stop( void );
 int tape_is_playing( void );
@@ -65,10 +66,11 @@ tape_foreach( void (*function)( libspectrum_tape_block *block,
 				void *user_data),
 	      void *user_data );
 
-/* Fill 'buffer' with up a maximum of 'length' characters of
-   information about 'block' */
-int tape_block_details( char *buffer, size_t length,
-			libspectrum_tape_block *block );
+/* Allocate complete details for 'block'; caller must libspectrum_free() it.
+   Ordinary metadata and ROM names are UTF-8; ASCII CUSTOM identifiers
+   are copied unchanged.
+   Unformatted block types return an allocated empty string. */
+int tape_block_details( char **details, libspectrum_tape_block *block );
 
 extern int tape_microphone;
 extern int tape_modified;

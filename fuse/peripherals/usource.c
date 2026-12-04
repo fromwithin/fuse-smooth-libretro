@@ -1,6 +1,6 @@
 /* usource.c: Routines for handling the Currah uSource interface
    Copyright (c) 2007-2016 Stuart Brady, Philip Kendall
-   Copyright (c) 2016 Fredrick Meunier
+   Copyright (c) 2016-2021 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,11 +24,12 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
+#include <stdio.h>
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "infrastructure/startup_manager.h"
@@ -37,8 +38,9 @@
 #include "module.h"
 #include "periph.h"
 #include "settings.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "usource.h"
+#include "utils.h"
 
 /* An 8 KiB memory chunk accessible by the Z80 when /ROMCS is low
  * (mirrored in the second 8 KiB when active) */
@@ -56,6 +58,7 @@ static libspectrum_byte usource_toggle_read( libspectrum_word port,
 static void usource_reset( int hard_reset );
 static void usource_enabled_snapshot( libspectrum_snap *snap );
 static void usource_from_snapshot( libspectrum_snap *snap );
+static void usource_snapshot_roms( libspectrum_snap *snap );
 static void usource_to_snapshot( libspectrum_snap *snap );
 static void usource_memory_map( void );
 
@@ -66,6 +69,7 @@ static module_info_t usource_module_info = {
   /* .snapshot_enabled = */ usource_enabled_snapshot,
   /* .snapshot_from = */ usource_from_snapshot,
   /* .snapshot_to = */ usource_to_snapshot,
+  /* .snapshot_roms = */ usource_snapshot_roms,
 
 };
 
@@ -173,7 +177,51 @@ usource_toggle_write( libspectrum_word port GCC_UNUSED, libspectrum_byte val )
 int
 usource_unittest( void )
 {
+  static const char rom_filename[] = "unittests-usource.rom";
+  libspectrum_byte *test_rom;
+  libspectrum_snap *snap = NULL;
+  char *saved_rom = settings_current.rom_usource;
   int r = 0;
+  int was_active = periph_is_active( PERIPH_TYPE_USOURCE );
+
+  test_rom = libspectrum_new0( libspectrum_byte, 0x2000 );
+  if( utils_write_file( rom_filename, test_rom, 0x2000 ) ) {
+    libspectrum_free( test_rom );
+    return 1;
+  }
+  libspectrum_free( test_rom );
+
+  settings_current.rom_usource = (char *)rom_filename;
+  if( !was_active )
+    periph_activate_type( PERIPH_TYPE_USOURCE, 1 );
+
+  usource_reset( 1 );
+  if( !usource_available ) {
+    fprintf( stderr, "uSource unavailable for unit test\n" );
+    r++;
+    goto cleanup;
+  }
+
+  snap = libspectrum_snap_alloc();
+  if( !snap ) {
+    fprintf( stderr, "Couldn't allocate uSource unit test snapshot\n" );
+    r++;
+    goto cleanup;
+  }
+
+  test_rom = libspectrum_new( libspectrum_byte, 0x2000 );
+  memset( test_rom, 0xa5, 0x2000 );
+  libspectrum_snap_set_usource_active( snap, 1 );
+  libspectrum_snap_set_usource_custom_rom( snap, 1 );
+  libspectrum_snap_set_usource_rom_length( snap, 0, 0x2000 );
+  libspectrum_snap_set_usource_rom( snap, 0, test_rom );
+  usource_snapshot_roms( snap );
+  usource_from_snapshot( snap );
+
+  if( machine_reset( 0 ) || usource_memory_map_romcs[ 0 ].page[ 0 ] != 0xa5 ) {
+    fprintf( stderr, "uSource snapshot ROM was not preserved by soft reset\n" );
+    r++;
+  }
 
   usource_active = 1;
   usource_memory_map();
@@ -189,6 +237,19 @@ usource_unittest( void )
 
   r += unittests_paging_test_48( 2 );
 
+cleanup:
+  if( snap && libspectrum_snap_free( snap ) ) {
+    fprintf( stderr, "Couldn't free uSource unit test snapshot\n" );
+    r++;
+  }
+  if( !was_active )
+    periph_activate_type( PERIPH_TYPE_USOURCE, 0 );
+  settings_current.rom_usource = saved_rom;
+  if( remove( rom_filename ) ) {
+    fprintf( stderr, "Couldn't remove uSource unit test ROM\n" );
+    r++;
+  }
+
   return r;
 }
 
@@ -199,18 +260,24 @@ usource_enabled_snapshot( libspectrum_snap *snap )
 }
 
 static void
-usource_from_snapshot( libspectrum_snap *snap )
+usource_snapshot_roms( libspectrum_snap *snap )
 {
   if( !libspectrum_snap_usource_active( snap ) ) return;
 
   if( libspectrum_snap_usource_custom_rom( snap ) &&
       libspectrum_snap_usource_rom( snap, 0 ) &&
-      machine_load_rom_bank_from_buffer(
+      machine_load_rom_bank_from_snapshot(
                              usource_memory_map_romcs, 0,
                              libspectrum_snap_usource_rom( snap, 0 ),
                              libspectrum_snap_usource_rom_length( snap, 0 ),
                              1 ) )
     return;
+}
+
+static void
+usource_from_snapshot( libspectrum_snap *snap )
+{
+  if( !libspectrum_snap_usource_active( snap ) ) return;
 
   if( libspectrum_snap_usource_paged( snap ) ) {
     usource_active = 0; /* Will be toggled to active next */

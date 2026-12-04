@@ -1,5 +1,5 @@
 /* tape_block.c: one tape block
-   Copyright (c) 2003-2016 Philip Kendall
+   Copyright (c) 2003-2026 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -61,7 +61,7 @@ data_block_init( libspectrum_tape_data_block *block,
 libspectrum_tape_block*
 libspectrum_tape_block_alloc( libspectrum_tape_type type )
 {
-  libspectrum_tape_block *block = libspectrum_new( libspectrum_tape_block, 1 );
+  libspectrum_tape_block *block = libspectrum_new0( libspectrum_tape_block, 1 );
   libspectrum_tape_block_set_type( block, type );
   return block;
 }
@@ -103,6 +103,9 @@ libspectrum_tape_block_free( libspectrum_tape_block *block )
     break;
   case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA:
     libspectrum_free( block->types.raw_data.data );
+    break;
+  case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
+    libspectrum_free( block->types.tzx_csw.rle.data );
     break;
   case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:
     free_symbol_table( &block->types.generalised_data.pilot_table );
@@ -181,7 +184,10 @@ libspectrum_tape_block_free( libspectrum_tape_block *block )
     libspectrum_free( block->types.data_block.bit1_pulses );
     break;
 
-  case LIBSPECTRUM_TAPE_BLOCK_CONCAT: /* This should never occur */
+  case LIBSPECTRUM_TAPE_BLOCK_CONCAT:
+    /* No allocated fields — just fall through to free the block struct */
+    break;
+
   default:
     libspectrum_print_error( LIBSPECTRUM_ERROR_LOGIC,
 			     "%s: unknown block type %d", __func__,
@@ -195,7 +201,7 @@ libspectrum_tape_block_free( libspectrum_tape_block *block )
 }
 
 libspectrum_tape_type
-libspectrum_tape_block_type( libspectrum_tape_block *block )
+libspectrum_tape_block_type( const libspectrum_tape_block *block )
 {
   return block->type;
 }
@@ -205,6 +211,7 @@ libspectrum_tape_block_set_type( libspectrum_tape_block *block,
 				 libspectrum_tape_type type )
 {
   block->type = type;
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -236,8 +243,11 @@ libspectrum_tape_block_init( libspectrum_tape_block *block,
   case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:
     return generalised_data_init( &(block->types.generalised_data),
                                   &(state->block_state.generalised_data) );
+  case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
   case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
     state->block_state.rle_pulse.index = 0;
+    state->block_state.rle_pulse.remainder = 0;
+    state->block_state.rle_pulse.csw_pause_pending = 0;
     return LIBSPECTRUM_ERROR_NONE;
   case LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE:
     state->block_state.pulse_sequence.index = 0;
@@ -409,7 +419,7 @@ data_block_init( libspectrum_tape_data_block *block,
 
 /* Does this block consist solely of metadata? */
 int
-libspectrum_tape_block_metadata( libspectrum_tape_block *block )
+libspectrum_tape_block_metadata( const libspectrum_tape_block *block )
 {
   switch( block->type ) {
   case LIBSPECTRUM_TAPE_BLOCK_ROM:
@@ -425,6 +435,7 @@ libspectrum_tape_block_metadata( libspectrum_tape_block *block )
   case LIBSPECTRUM_TAPE_BLOCK_SELECT:
   case LIBSPECTRUM_TAPE_BLOCK_STOP48:
   case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL:
+  case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
   case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
   case LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE:
   case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK:
@@ -478,18 +489,8 @@ libspectrum_tape_block_read_symbol_table(
     libspectrum_tape_generalised_data_symbol *symbol;
     size_t i, j;
 
-    /* A symbol with no pulses has no edges to play. The table would be built
-       with zero-length lengths[] arrays, and generalised_data_edge() reads
-       lengths[ edges_through_symbol ] before it can compare the index against
-       max_pulses, so every symbol played would overread the allocation. */
-    if( !table->max_pulses ) {
-      libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			       "%s: zero pulses per symbol", __func__ );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
-
     /* Sanity check */
-    if( length < ( 2 * table->max_pulses + 1 ) * table->symbols_in_table ) {
+    if( length < (size_t)( 2 * table->max_pulses + 1 ) * table->symbols_in_table ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			       "%s: not enough data in buffer", __func__ );
       return LIBSPECTRUM_ERROR_CORRUPT;
@@ -687,12 +688,33 @@ static libspectrum_dword
 rle_pulse_block_length( libspectrum_tape_rle_pulse_block *rle_pulse )
 {
   libspectrum_dword length = 0;
-  size_t i;
+  libspectrum_qword samples = 0;
+  /* RLE pulse data stores each pulse as a single byte if the pulse is no
+     longer than 255 samples, and as a zero marker followed by an LSB dword
+     otherwise (the same encoding used by rle_pulse_edge()). */
+  for( size_t i = 0; i < rle_pulse->length; ) {
+    if( rle_pulse->data[ i ] ) {
+      samples += rle_pulse->data[ i ];
+      if( !rle_pulse->sample_rate )
+        length += rle_pulse->data[ i ] * rle_pulse->scale;
+      i++;
+    } else {
+      libspectrum_dword value;
 
-  for( i = 0; i < rle_pulse->length; i++ ) {
-    length += rle_pulse->data[ i ] * rle_pulse->scale;
+      if( rle_pulse->length - i < 5 ) {
+        libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
+                                 "rle_pulse_block_length: file is truncated\n" );
+        return (libspectrum_dword)-1;
+      }
+      value = libspectrum_read_dword_le( rle_pulse->data + i + 1 );
+      samples += value;
+      if( !rle_pulse->sample_rate ) length += value * rle_pulse->scale;
+      i += 5;
+    }
   }
 
+  if( rle_pulse->sample_rate )
+    return samples * 3500000 / rle_pulse->sample_rate;
   return length;
 }
 
@@ -706,7 +728,7 @@ generalised_data_block_length(
   /* Assume no special flags by default */
   int flags = 0;
   /* Has this edge ended the block? */
-  int end_of_block = 0;
+  end_of_block_t end_of_block = END_OF_BLOCK_NONE;
   libspectrum_error error = generalised_data_init( generalised_data, &state );
 
   if( error ) return -1;
@@ -799,6 +821,13 @@ libspectrum_tape_block_length( libspectrum_tape_block *block )
     return block->types.pause.length_tstates;
   case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA:
     return raw_data_block_length( &block->types.raw_data );
+  case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
+    {
+      libspectrum_dword length =
+        rle_pulse_block_length( &block->types.tzx_csw.rle );
+      return length == (libspectrum_dword)-1 ? length :
+             length + block->types.tzx_csw.pause_tstates;
+    }
   case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
     return rle_pulse_block_length( &block->types.rle_pulse );
   case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:

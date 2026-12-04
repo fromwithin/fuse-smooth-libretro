@@ -1,5 +1,6 @@
 /* psg.c: recording AY chip output to .psg files
    Copyright (c) 2003-2016 Matthew Westcott, Philip Kendall
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,8 +22,7 @@
 
 */
 
-#include <config.h>
-#include <streams/file_stream.h>
+#include "config.h"
 
 #include <stdio.h>
 
@@ -41,7 +41,7 @@ static int psg_registers_written[ AY_REGISTERS ];
 /* number of prior frames with no AY events */
 static int psg_empty_frame_count;
 
-static RFILE *psg_file;
+static FILE *psg_file;
 
 static int write_frame_separator( void );
 
@@ -60,19 +60,18 @@ psg_start_recording( const char *filename )
 
   if( psg_recording ) return 1;
   
-  psg_file = filestream_open( filename, RETRO_VFS_FILE_ACCESS_WRITE,
-                    RETRO_VFS_FILE_ACCESS_HINT_NONE );
+  psg_file = fopen( filename, "wb" );
   if( psg_file == NULL ) {
     ui_error( UI_ERROR_ERROR, "unable to open PSG file for writing" );
     return 1;
   }
 
   /* write PSG file header */
-  if( filestream_printf( psg_file, "PSG\x1a" ) < 0 ) {
+  if( fprintf( psg_file, "PSG\x1a" ) < 0 ) {
     ui_error( UI_ERROR_ERROR, "unable to write PSG file header" );
     return 1;
   }
-  for( i = 0; i < 12; i++ ) filestream_putc( psg_file, 0 );
+  for( i = 0; i < PSG_HEADER_PADDING; i++ ) putc( 0, psg_file );
 
   /* begin with no registers written */
   for( i = 0; i < AY_REGISTERS; i++ ) psg_registers_written[i] = 0;
@@ -94,7 +93,7 @@ psg_stop_recording( void )
   /* end file with the appropriate end-frame marker */
   write_frame_separator();
 
-  filestream_close( psg_file );
+  fclose( psg_file );
 
   psg_recording = 0;
   return 0;
@@ -103,21 +102,21 @@ psg_stop_recording( void )
 static int
 write_frame_separator( void )
 {
-  while( psg_empty_frame_count >= 4 ) {
+  while( psg_empty_frame_count >= PSG_FRAMES_PER_BLOCK ) {
 
     int count;
 
-    count = psg_empty_frame_count / 4;
+    count = psg_empty_frame_count / PSG_FRAMES_PER_BLOCK;
     if( count > 0xff ) count = 0xff;
 
-    filestream_putc( psg_file, 0xfe );
-    filestream_putc( psg_file, count );
+    putc( PSG_MULTI_FRAME_MARKER, psg_file );
+    putc( count, psg_file );
 
-    psg_empty_frame_count -= 4 * count;
+    psg_empty_frame_count -= PSG_FRAMES_PER_BLOCK * count;
   }
 
   for( ; psg_empty_frame_count; psg_empty_frame_count-- )
-    filestream_putc( psg_file, 0xff );
+    putc( PSG_SINGLE_FRAME_MARKER, psg_file );
 
   return 0;
 }
@@ -132,16 +131,16 @@ psg_frame( void )
 
   /* check if any AY sound events have happened this frame */
   ay_updated = 0;
-  for( i = 0; i < 14 && !ay_updated; i++ )
+  for( i = 0; i < PSG_REGISTERS && !ay_updated; i++ )
     ay_updated = psg_registers_written[i];
 
   if( ay_updated ) {
 
     write_frame_separator();
-    for( i = 0; i < 14; i++ ) {
+    for( i = 0; i < PSG_REGISTERS; i++ ) {
       if( psg_registers_written[i] ) {
-	filestream_putc( psg_file, i );
-	filestream_putc( psg_file, psg_register_values[i] );
+	putc( i, psg_file );
+	putc( psg_register_values[i], psg_file );
       }
     }
     psg_empty_frame_count = 1;

@@ -1,5 +1,5 @@
 /* debugger.c: Fuse's monitor/debugger
-   Copyright (c) 2002-2016 Philip Kendall
+   Copyright (c) 2002-2017 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "debugger.h"
 #include "debugger_internals.h"
@@ -56,7 +56,7 @@ debugger_init( void *context )
   debugger_breakpoints = NULL;
   debugger_output_base = 16;
 
-  debugger_memory_pool = fuse_mempool_register_pool();
+  debugger_memory_pool = mempool_register_pool();
 
   debugger_breakpoint_event = event_register( debugger_breakpoint_time_fn, "Breakpoint" );
 

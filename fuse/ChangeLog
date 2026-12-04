@@ -1,3 +1,471 @@
+2026-10-31  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.10.1 released.
+
+        * New features:
+          * Support writing PZX files (Fredrick Meunier).
+
+        * Emulation core improvements:
+          * Improve tape recording accuracy when tape traps are disabled,
+            preserving the timing and polarity of recorded signals (Fredrick
+            Meunier).
+          * Correct tape playback timing on machines with CPU clocks other
+            than 3.5 MHz, including the Spectrum 128K (Fredrick Meunier).
+          * Support ROM tape traps for standard PZX data blocks (Fredrick
+            Meunier).
+          * Avoid mistaking keyboard scans for tape loader activity (thanks,
+            Sergio Baldoví) (Fredrick Meunier).
+          * Improve AY sound accuracy across video frame boundaries (Fredrick
+            Meunier).
+          * Fix restoration of machine and peripheral ROMs when loading
+            snapshots (fixes bug #348) (thanks, Sergio Baldoví) (Fredrick
+            Meunier).
+          * Fix undefined behaviour in UDI disk image decoding (Fredrick
+            Meunier).
+          * Fix FDI parsing and recover unavailable sector data (Fredrick
+            Meunier).
+          * Clear joystick button state when resetting or loading snapshots,
+            preventing stuck direction and fire inputs (Fredrick Meunier).
+
+        * Machine specific improvements:
+          * Fix loading of Timex cartridges with gaps between populated
+            memory banks (fixes bug #532) (Fredrick Meunier).
+          * Improve Timex cartridge reliability when resetting, replacing or
+            ejecting cartridges and restoring snapshots (fixes bug #536)
+            (thanks, Sergio Baldoví) (Fredrick Meunier).
+          * Clear stale Timex dock and EXROM mappings on hard reset and when
+            changing machines (Fredrick Meunier).
+          * Make the ZXMMC eject menu item work (patch #510) (Fredrick
+            Meunier).
+
+        * UI improvements:
+          * ALSA, Core Audio and SDL2: improve audio buffering and pacing to
+            reduce latency where possible (Fredrick Meunier).
+          * SDL2: avoid prolonged emulator stalls when audio playback stops
+            consuming data (Fredrick Meunier).
+          * Prevent DAC auto-muting during silence (fixes bug #531) (thanks,
+            Alberto Garcia) (Fredrick Meunier).
+          * Add UTF-8 decoding and extended font glyphs to widget UIs
+            (patch #66) (thanks, Darren Salt) (Fredrick Meunier).
+          * Preserve complete UTF-8 tape metadata in browser descriptions
+            (Fredrick Meunier).
+          * Allow joystick menu button mapping to be configured in widget UIs
+            (fixes bug #373, patch #454) (thanks, Sergei Morozov) (Fredrick
+            Meunier).
+          * Show TZX CSW recording details and stored RLE sample rates in the
+            tape browser (fixes bug #528) (thanks, AJ B) (Fredrick Meunier).
+          * Win32: Correct printer file output (thanks, Joerg Pleumann)
+            (Fredrick Meunier).
+
+        * Scaler improvements:
+          * Fix rendering at the right edge of the screen with composite 3x
+            scalers (Fredrick Meunier).
+
+        * RZX improvements:
+          * Fix corrupted movie frames when recording RZX playback across
+            embedded snapshots (fixes bug #537) (thanks, Alberto Garcia)
+            (Fredrick Meunier).
+
+        * Deprecated features removed:
+          * Remove SDL 1 support; SDL backends now require SDL 2 (Fredrick
+            Meunier).
+          * Remove 8-bit audio output compatibility; audio output now
+            requires 16-bit PCM (Fredrick Meunier).
+
+        * Miscellaneous improvements:
+          * Migrate Windows builds to MSYS2 with integrated WAV support and
+            remove obsolete libaudiofile dependencies (Fredrick Meunier).
+          * Require macOS 14.4 for Core Audio consumer-progress notifications
+            (Fredrick Meunier).
+          * Add an Emscripten build option and document its prerequisites
+            (feature request #165) (thanks, Witold Filipczyk) (Fredrick
+            Meunier).
+          * Improve development automation checks and documentation, including
+            configurable T-state offsets for PC sampling (Fredrick Meunier).
+          * Annotate deliberate switch fallthroughs to avoid compiler
+            warnings (patch #514) (Fredrick Meunier).
+
+        * Testing improvements:
+          * Expand regression coverage for audio scheduling, buffering,
+            adaptive pacing and backend failure handling (Fredrick Meunier).
+          * Expand tape, snapshot, Timex cartridge, display, event queue and
+            screenshot regression coverage (Fredrick Meunier).
+          * Run checks in Windows, macOS and additional Linux CI builds and
+            improve test portability (Fredrick Meunier).
+
+        * Various other minor bugfixes.
+
+2026-09-24  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.10.0 released.
+
+        * Emulation core improvements:
+          * Expand automatic tape-loader detection and acceleration for
+            Microprose, Software Projects, Gremlin 2 and Movieload loaders
+            (fixes bugs #396, #429 and #430) (thanks, Philip Kendall)
+            (Fredrick Meunier).
+          * Improve automatic tape playback for custom loaders, allowing Basil
+            the Great Mouse Detective, Viz: The Computer Game, Moonlighter and
+            Trzy Wymiary to load without manual tape control (fixes bug #433
+            and part of bug #218) (Fredrick Meunier).
+          * Preserve the complete tape signal state when switching from ROM
+            traps to custom loaders, allowing Bomb Jack and similar loaders to
+            continue correctly (fixes bug #333 and part of bug #310)
+            (Fredrick Meunier).
+          * Avoid accelerating the Technician Ted loader (fixes bug #55)
+            (Fredrick Meunier).
+          * Do not automatically restart rewound tapes at end of tape, making
+            it easier to change sides in multi-side games such as Echelon
+            (part of bug #218) (Fredrick Meunier).
+          * Handle bare tape flag blocks explicitly, improving compatibility
+            with unusual tape images (Fredrick Meunier).
+          * Correct tape-loading sound through the beeper so loading audio is
+            reproduced accurately (thanks, Kuba Adamowicz) (Fredrick
+            Meunier).
+          * Refuse to save classic DSK images with unformatted tracks, avoiding
+            invalid disk images (fixes bug #415, patch #459) (thanks, Sergio
+            Baldoví) (Fredrick Meunier).
+
+        * Machine specific improvements:
+          * Support both 8K and 16K Interface 1 ROM images and preserve their
+            size in snapshots (fixes bug #152) (thanks, Andy Potter) (Fredrick
+            Meunier).
+          * Enable DISCiPLE on 128K machines, add inhibit behaviour and expose
+            its magic button in widget UIs (fixes bugs #271 and #273) (thanks,
+            Stuart Brady, Alan Pearson and Gergely Szasz) (Sergio Baldoví and
+            Fredrick Meunier).
+          * Correct +D address decoding for more accurate peripheral behaviour
+            and software compatibility (Fredrick Meunier).
+
+        * UI improvements:
+          * GTK3: restart the autohide timeout when switching fullscreen mode
+            so the menu and status bars appear or disappear immediately
+            (Alberto Garcia).
+          * GTK3 and SDL2: set the correct application identity so Linux
+            desktop environments display the proper Fuse icon (Alberto Garcia).
+          * Correct CAPS SHIFT handling when multiple host cursor keys are
+            held (fixes bug #470, patch #448) (thanks, lvd) (Fredrick Meunier).
+          * Show pulse counts for RLE Pulse blocks in the tape browser
+            (patch #457) (Fredrick Meunier).
+          * Add the FMF extension automatically when recording movies (fixes
+            bug #469) (Gergely Szasz and Fredrick Meunier).
+
+        * Scaler improvements:
+          * Improved composite scaler performance (Fredrick Meunier).
+          * Extend composite scaler colours correctly to the screen edges,
+            (thanks, Sergio Baldoví) (Fredrick Meunier).
+
+        * RZX improvements:
+          * Correct EI-delayed interrupt handling during playback, allowing
+            affected recordings to replay without desynchronising (fixes bugs
+            #508, #67 and part of bug #336) (thanks, Alexey Kuznetsov and AJ
+            B) (Fredrick Meunier).
+          * Reproduce legacy Spectaculator CPU behaviour and +D snapshot
+            paging, allowing more Spectaculator recordings to play correctly
+            (part of bug #336) (Fredrick Meunier).
+          * Handle SPIN 0.5 frame-boundary and tape-save input quirks, allowing
+            affected recordings to continue without input-count errors
+            (Fredrick Meunier).
+          * Restore the R register correctly in recordings made by Fuse
+            versions before 0.7, improving playback of old recordings
+            (Fredrick Meunier).
+          * Place autosave snapshots after interrupt processing so unfinalised
+            recordings can restart correctly in other RZX players (fixes bug
+            #304) (thanks, Sergio Baldoví) (Fredrick Meunier).
+          * Report missing snapshots and compatibility warnings more clearly,
+            making playback failures easier to diagnose (Fredrick Meunier).
+          * Fix the --playback command-line option so RZX playback can again
+            be started from the command line (Fredrick Meunier).
+
+        * Miscellaneous improvements:
+          * Avoid reading entire HDF images while identifying file types (part
+            of bug #168) (thanks, Gergely Szasz) (Fredrick Meunier).
+          * Require C11 compiler support (Fredrick Meunier).
+
+        * Testing improvements:
+          * Improve internal unit-test configuration, including out-of-tree
+            builds and null-UI test runs (Fredrick Meunier).
+          * Improve development regression test harness (Fredrick Meunier).
+          * Expand tape-loader, tape-trap and ROM-loading regression coverage
+            to reduce the risk of compatibility bugs (Fredrick
+            Meunier).
+
+        * Various other minor bugfixes.
+
+2026-08-26  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.9.2 released.
+
+        * Emulation core improvements:
+          * Improve ZX Spectrum ULA beeper emulation with separate MIC and
+            speaker paths and improved speaker-response modelling (Fredrick
+            Meunier) (thanks, kolbeck and experiment participants).
+          * Default to automatically selecting the appropriate speaker
+            response for each emulated machine and support universal manual
+            overrides (Fredrick Meunier).
+          * Preserve snapshot peripheral ROMs across soft resets (fixes bug
+            #132) (Fredrick Meunier).
+          * Correct Multiface ROM handling after a machine reset (Sergio
+            Baldoví).
+          * Handle short ROM tape blocks correctly with tape traps, fixing
+            Gauntlet II and splATTR (fixes bugs #400 and #403) (Fredrick
+            Meunier).
+          * Emulate the ROM flag comparison during tape traps, preserving the
+            accumulator and flags as on real hardware (part of bug #310)
+            (thanks, Woody) (Fredrick Meunier).
+
+        * UI improvements:
+          * GTK3, SDL2 and Win32: coalesce dirty display areas per frame to
+            reduce redundant scaling and presentation work (Fredrick Meunier).
+
+        * Debugger improvements:
+          * Allocate Pokefinder working memory only when it is needed
+            (Fredrick Meunier).
+
+        * Miscellaneous improvements:
+          * Avoid rereading startup media files (fixes bug #166) (Fredrick
+            Meunier).
+          * Reduce display dirty-tracking memory usage and improve its address
+            decoding (Fredrick Meunier).
+          * Improve Windows distribution dependency handling (Sergio Baldoví).
+          * Correct sound-backend error messages (Fredrick Meunier).
+
+        * Testing improvements:
+          * Expand display, scaler, snapshot, Pokefinder and Z80 disassembler
+            test coverage, including MinGW builds (Fredrick Meunier).
+
+        * Various other minor bugfixes.
+
+2026-07-25  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.9.1 released.
+
+        * UI improvements:
+          * GTK3: add freely resizable, aspect-ratio-preserving display
+            scaling, including improved fullscreen behaviour (part of feature
+            request #135) (Alberto Garcia).
+          * GTK3: preserve scaler families when resizing and prevent stale
+            display borders (Alberto Garcia).
+          * GTK3/Windows: fix drag-and-drop file paths (Sergio Baldoví).
+          * Wii: skip symbol characters (fixes bug #266) (Sergio Baldoví).
+
+        * Debugger improvements:
+          * Correct decimal rendering of values greater than INT_MAX
+            (Fredrick Meunier).
+
+        * Scaler improvements:
+          * Implement PAL composite scaler chroma blending across lines
+            (Fredrick Meunier).
+
+        * Miscellaneous improvements:
+          * Fall back to default settings when loading a settings file fails
+            (Fredrick Meunier).
+          * Decode BASIC tokens and symbols in tape header names (Fredrick
+            Meunier).
+          * Always initialise persistent memory-pool allocations (fixes bug
+            #232) (Fredrick Meunier).
+
+        * Testing improvements:
+          * Include Z80 core tests in `make check` and expand disassembler,
+            debugger-expression and scaler test coverage (Fredrick Meunier).
+
+        * Various other minor bugfixes.
+
+2026-06-15  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.9.0 released.
+
+        * New features:
+          * Add NTSC TV and replace the PAL TV filters (derived from
+            snes_ntsc by Shay Green) (patch #374) (matja and Fredrick
+            Meunier).
+
+        * Emulation core improvements:
+          * Tape traps: set the pulse level correctly after loading a ROM
+            block (fixes bugs #398, #401, #402 and #411) (Alberto Garcia).
+          * TZX handling: don't ignore the embedded pause at the end of a
+            block (fixes bugs #377 and #480) (Alberto Garcia).
+          * Release pressed keys after snapshot restore (fixes bug #77)
+            (thanks, jdaw1) (Fredrick Meunier).
+
+        * UI improvements:
+          * GTK3: stop forcing X11 over Wayland (Alberto Garcia).
+          * SDL2: use layout-aware key mapping in keyboard handling
+            (Fredrick Meunier).
+          * SDL2: correct the Options-level fullscreen toggle (thanks,
+            Blerkotron) (Fredrick Meunier).
+          * SDL2: fix tape icon placement on Timex machines (Fredrick
+            Meunier).
+          * Win32: improve graphics update performance by writing directly
+            into window DIB (Fredrick Meunier).
+
+        * Debugger improvements:
+          * Add modulo (%) and bit-shift (<<, >>) operators to the expression
+            evaluator (Fredrick Meunier).
+
+        * Deprecated features removed:
+          * Remove support for libjsw (fixes bug #21) (thanks, Sergio
+            Baldoví) (Fredrick Meunier).
+
+        * Miscellaneous improvements:
+          * Rework SDL detection in configure.ac (Alberto Garcia).
+          * Update SourceForge HTTP URLs to HTTPS (Fredrick Meunier).
+          * desktop file: include EXEEXT in the Exec field (Alberto Garcia).
+          * desktop file: set the GTK category only in GTK builds (Alberto
+            Garcia).
+          * Fix an error in the manpage (Alberto Garcia).
+          * Advance the ALSA buffer pointer after partial writes to improve
+            sound output handling (Fredrick Meunier).
+
+        * Testing improvements:
+          * Add unit tests for the expression evaluator (Fredrick Meunier).
+          * Expand disassembler test coverage for unprefixed, CB, ED, DD/FD
+            and undocumented DDCB/FDCB opcodes (Fredrick Meunier).
+          * Add unit tests for keyboard_read and
+            keyboard_simulate_keypress (Fredrick Meunier).
+          * Add unit test coverage for SDL2 scaler selection and joystick
+            boundary cases (Fredrick Meunier).
+          * Add unit test coverage for rectangle reallocation and
+            MEMPOOL_UNTRACKED handling (Fredrick Meunier).
+
+        * Various other minor bugfixes.
+
+2026-05-11  Fredrick Meunier  <fredm@spamcop.net>
+
+        * Fuse 1.8.0 released.
+
+        * New features:
+          * Add SDL 2 compatibility (thanks, Gergely Szasz, Vitaly Greck,
+            Marc Serdeliuc, Sergio Baldoví and Alberto Garcia)
+            (Fredrick Meunier)
+
+        * UI improvements:
+          * Make 2x the default display scaler so Fuse is more usable on
+            modern screens (Fredrick Meunier).
+          * GTK UI: Fix loading binary data from deleted files (thanks, Crisis)
+          * Expand queued redraw areas to avoid redraw seams in GTK3 (fixes
+            bug #516) (Fredrick Meunier).
+
+        * Emulation core improvements:
+          * Speed up display dirty-bit scanning with __builtin_ctz (Fredrick
+            Meunier).
+
+        * Debugger improvements:
+          * Remove $-prefixed hex digit syntax from the debugger to prevent
+            clashes with variables (fixes bug #407) (thanks, Gergely Szasz and
+            Sergio Baldoví).
+          * Fix missing bit number in DD/FD CB disassembly (fixes bug #515)
+            (Cesar Hernandez).
+
+        * Deprecated features removed:
+          * Remove GTK2 support from the build and codebase (Derek Fountain).
+
+        * Miscellaneous improvements:
+          * Win32: don't abort startup if networking is blocked; instead,
+            disable Spectranet with a warning (Fredrick Meunier).
+          * Use LIBSPECTRUM_SUPPORTS_WAV to gate WAV support (Fredrick
+            Meunier).
+          * Correct libspectrum DLL version (thanks, Guesser) (Fredrick
+            Meunier).
+          * Suppress or fix various compiler warnings, including common-symbol
+            alignment warnings on macOS (Derek Fountain and Fredrick Meunier).
+          * Fix out-of-tree builds by using full paths in generated #includes
+            (Alberto Garcia).
+          * Add an AppStream metainfo file (Alberto Garcia).
+          * Document the profiler menu options (fixes bug #303) (Fredrick
+            Meunier).
+          * Store the configuration file in the XDG configuration directory,
+            with fallback to ~/.fuserc for reading (patches #443) (Alberto
+            Garcia).
+          * Document new location of the configuration file (Sergio Baldoví).
+          * Rename ui/gtk to ui/gtk3 (Derek Fountain).
+          * Use the macros provided by gtk/glib to disable deprecation
+            warnings (Alberto Garcia).
+          * Add menu_data.ui to the GTK3 GResource file (Alberto Garcia).
+          * Remove UTILS_AUXILIARY_GTK as the GTK build no longer needs
+            external auxiliary files (Alberto Garcia).
+          * Distribute ui/widget/fuse.font in the SDL2 build for Windows
+            (Sergio Baldoví).
+
+        * Testing improvements:
+          * Add unit tests for display rendering and dirty-region handling
+            (Philip Kendall and Fredrick Meunier).
+          * Expand unit test coverage for bitmap operations, mempool_strdup and
+            utils_safe_strdup edge cases (Fredrick Meunier).
+          * Add GitHub Actions libspectrum workflows and Windows release
+            packaging (Fredrick Meunier).
+          * Add ED-prefix disassembler coverage (Fredrick Meunier).
+          * Extend disassembler coverage for FD CB and negative offsets
+            (Fredrick Meunier).
+          * Add BIT/RES/SET disassembler regression tests (Fredrick Meunier).
+
+        * Various other minor bugfixes.
+
+2026-03-21  Philip Kendall  <philip-fuse@shadowmagic.org.uk>
+
+        * Fuse 1.7.0 released.
+
+        * New features:
+          * Add Currah µSpeech emulation (Stuart Brady, Vic Chwe and Sergio
+            Baldoví).
+
+        * Emulation core improvements:
+          * Speed up reading emulated memory locations (Jindřich Makovička).
+          * More accurate emulation of AM29F010B flash ROM (Guesser).
+          * EDSK disk images: allow loading unformatted disk images (fixes
+            bug #455) (Gergely Szasz).
+          * EDSK disk images: allow merging disk sides with different bytes
+            per track (fixes bug #454) (Gergely Szasz).
+          * EDSK disk images: handle special "Stored data length" extension
+            per Simon Owen's spec, fixing load of Cabal, NARC and Robin of
+            Sherlock (fixes bug #452) (Gergely Szasz).
+          * EDSK disk images: pad disk tracks to a multiple of 256 bytes,
+            fixing Action Countdown, Discology +3, Genial, Gonzzalezz, SP5
+            and Trigger (Lightgun) (fixes bug #451) (Gergely Szasz).
+          * Fix SCAN bug in uPD765 FDC, allowing formatting on CP/M Plus and
+            Fuzix (fixes bug #453) (thanks, Phil Reynolds and Vic Chwe)
+            (Gergely Szasz).
+          * TTX2000S: improve teletext datastream code; protect against
+            desynchronised packet streams and fast-forward buffer after
+            emulation is paused (Guesser and Sergio Baldoví).
+          * Spectranet: raise W5100 CON and DISCON socket interrupts on state
+            transitions, fixing delayed connect/disconnect detection in BASIC
+            channels/streams (fixes bug #513) (Guesser).
+
+        * UI improvements:
+          * Timex: don't abort if the Timex dock cartridge image is not
+            found (Alberto Garcia).
+          * WidgetUI: rearrange AY register and Z80 flags in the debugger
+            (Gergely Szasz).
+          * GTK UI: Fix loading binary data from deleted files (thanks, Crisis)
+            (Sergio Baldoví).
+          * GTK UI: use PNG instead of XPM for toolbar icons, fixing display
+            with gdk-pixbuf >= 2.42.11 (fixes bug #509) (Alberto Garcia).
+          * GTK UI: fix memory leak of tape_marker_pixbuf when the tape
+            browser is closed (Alberto Garcia).
+          * GTK UI: remove use of deprecated gdk_keymap_get_default (Philip
+            Kendall).
+          * Move sound peripherals into their own "Peripherals/Sound" menu
+            (Miroslav Ďurčík and Sergio Baldoví).
+          * Win32 UI: fix handling of multiple monitors (fixes bug #491)
+            (Miroslav Ďurčík).
+          * Win32 UI: suppress unwanted window maximising on title bar
+            double-click (fixes bug #488) (Miroslav Ďurčík).
+
+        * Miscellaneous improvements:
+          * Add ZIP files to the bash completion script (Alberto Garcia).
+          * Prevent potential segmentation fault due to overflow when emulation
+            speed is set very high (Pete Moore).
+          * Cap tstates of timer event to further prevent segfault (fixes
+            bug #504) (Pete Moore and Philip Kendall).
+          * Remove SVGAlib UI (Sergio Baldoví).
+          * Remove MIME types for obscure and generic file formats, and rename
+            'icon' to 'generic-icon' in the MIME info file (fixes bug #494)
+            (Alberto Garcia and Sergio Baldoví).
+          * Replace obsolete autoconf macros (Sergio Baldoví).
+          * Add support for loading .S snapshot files (Miroslav Ďurčík).
+          * Add missing include in ui/uijoystick.c (Viorel).
+
 2021-02-27  Philip Kendall  <philip-fuse@shadowmagic.org.uk>
 
         * Fuse 1.6.0 released.

@@ -1,5 +1,5 @@
 ## Process this file with automake to produce Makefile.in
-## Copyright (c) 2003-2013 Philip Kendall
+## Copyright (c) 2003-2016 Philip Kendall
 ## Copyright (c) 2015 Sergio Baldoví
 
 ## This program is free software; you can redistribute it and/or modify
@@ -20,7 +20,26 @@
 ##
 ## E-mail: philip-fuse@shadowmagic.org.uk
 
-noinst_HEADERS += compat/getopt.h
+noinst_HEADERS += compat/getopt.h compat/wait.h
+
+## Single-waiter notification (also linked by backend unit tests).
+if EMSCRIPTEN
+COMPAT_WAIT_SOURCES = compat/emscripten/wait.c
+else
+if COMPAT_DARWIN
+COMPAT_WAIT_SOURCES = compat/darwin/wait.c
+else
+if COMPAT_WIN32
+COMPAT_WAIT_SOURCES = compat/win32/wait.c
+else
+COMPAT_WAIT_SOURCES = compat/unix/wait.c
+endif
+endif
+endif
+
+if HAVE_PCM_ADMISSION
+fuse_SOURCES += $(COMPAT_WAIT_SOURCES)
+endif
 
 if COMPAT_DIRNAME
 fuse_SOURCES += compat/dirname.c
@@ -37,7 +56,8 @@ fuse_SOURCES += \
                 compat/unix/file.c \
                 compat/amiga/osname.c \
                 compat/amiga/paths.c \
-                compat/unix/timer.c
+                compat/unix/timer.c \
+                compat/unix/monotonic.c
 endif
 
 ## Linux routines
@@ -48,7 +68,8 @@ fuse_SOURCES += \
                 compat/unix/osname.c \
                 compat/linux/relative_paths.c \
                 compat/unix/paths.c \
-                compat/unix/timer.c
+                compat/unix/timer.c \
+                compat/unix/monotonic.c
 
 if HAVE_SOCKETS
 fuse_SOURCES += compat/unix/socket.c
@@ -62,7 +83,8 @@ fuse_SOURCES += \
                 compat/unix/file.c \
                 compat/morphos/osname.c \
                 compat/amiga/paths.c \
-                compat/unix/timer.c
+                compat/unix/timer.c \
+                compat/unix/monotonic.c
 endif
 
 ## Unix routines
@@ -73,7 +95,8 @@ fuse_SOURCES += \
                 compat/unix/osname.c \
                 compat/unix/relative_paths.c \
                 compat/unix/paths.c \
-                compat/unix/timer.c
+                compat/unix/timer.c \
+                compat/unix/monotonic.c
 
 if HAVE_SOCKETS
 fuse_SOURCES += compat/unix/socket.c
@@ -83,11 +106,12 @@ endif
 ## Wii routines
 if COMPAT_WII
 fuse_SOURCES += \
-                compat/wii/dir.c \
+                compat/unix/dir.c \
                 compat/unix/file.c \
                 compat/wii/osname.c \
                 compat/wii/paths.c \
-                compat/wii/timer.c
+                compat/wii/timer.c \
+                compat/unix/monotonic.c
 endif
 
 ## Windows routines
@@ -97,7 +121,8 @@ fuse_SOURCES += \
                 compat/unix/file.c \
                 compat/win32/osname.c \
                 compat/win32/paths.c \
-                compat/win32/timer.c
+                compat/win32/timer.c \
+                compat/win32/monotonic.c
 
 if HAVE_SOCKETS
 fuse_SOURCES += compat/win32/socket.c

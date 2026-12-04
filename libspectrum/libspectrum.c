@@ -1,5 +1,5 @@
 /* libspectrum.c: Some general routines
-   Copyright (c) 2001-2015 Philip Kendall, Darren Salt, Fredrick Meunier
+   Copyright (c) 2001-2026 Philip Kendall, Darren Salt, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -68,11 +68,6 @@ libspectrum_default_error_function( libspectrum_error error,
 libspectrum_error_function_t libspectrum_error_function =
   libspectrum_default_error_function;
 
-#ifdef HAVE_GCRYPT_H
-static void
-gcrypt_log_handler( void *opaque, int level, const char *format, va_list ap );
-#endif				/* #ifdef HAVE_GCRYPT_H */
-
 /* Initialise the library */
 libspectrum_error
 libspectrum_init( void )
@@ -91,17 +86,7 @@ libspectrum_init( void )
       return LIBSPECTRUM_ERROR_LOGIC;	/* FIXME: better error code */
     }
 
-    /* Ugly hack to prevent the 'Secure memory is not locked into
-       core' message appearing */
-    gcry_set_log_handler( gcrypt_log_handler, NULL );
-
-    /* Initialise the 'secure' memory (which probably won't actually
-       be scure, but that doesn't matter as libspectrum's 'security'
-       is bogus anyway) */
-    gcry_control( GCRYCTL_INIT_SECMEM, 16384 );
-
-    /* Restore the default log handler */
-    gcry_set_log_handler( NULL, NULL );
+    gcry_control( GCRYCTL_DISABLE_SECMEM );
 
     gcry_control( GCRYCTL_INITIALIZATION_FINISHED );
   }
@@ -126,14 +111,6 @@ libspectrum_end( void )
 #endif				/* #ifndef HAVE_LIB_GLIB */
 }
 
-#ifdef HAVE_GCRYPT_H
-static void
-gcrypt_log_handler( void *opaque, int level, const char *format, va_list ap )
-{
-  /* Do nothing */
-}
-#endif				/* #ifdef HAVE_GCRYPT_H */
-
 int
 libspectrum_check_version( const char *version )
 {
@@ -142,8 +119,12 @@ libspectrum_check_version( const char *version )
   int actual_version[4]   = { 0, 0, 0, 0 },
       required_version[4] = { 0, 0, 0, 0 };
 
-  libspectrum_parse_dotted_version( VERSION, actual_version, 4 );
-  libspectrum_parse_dotted_version( version, required_version, 4 );
+  sscanf( VERSION, "%d.%d.%d.%d",
+	  &actual_version[0], &actual_version[1],
+	  &actual_version[2], &actual_version[3] );
+  sscanf( version, "%d.%d.%d.%d",
+	  &required_version[0], &required_version[1],
+	  &required_version[2], &required_version[3] );
 
   for( i = 0; i < 4; i++ ) {
     
@@ -278,166 +259,109 @@ const int LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY = 1 << 14;
 					 /* Pentagon 512-style memory paging */
 const int LIBSPECTRUM_MACHINE_CAPABILITY_PENT1024_MEMORY = 1 << 15;
 					/* Pentagon 1024-style memory paging */
+const int LIBSPECTRUM_MACHINE_CAPABILITY_BEEPER = 1 << 16;
+                                                             /* Beeper sound */
 
 /* Given a machine type, what features does it have? */
 int
 libspectrum_machine_capabilities( libspectrum_machine type )
 {
-  int capabilities = 0;
-
-  /* AY-3-8912 */
   switch( type ) {
-  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
-  case LIBSPECTRUM_MACHINE_PLUS2A: case LIBSPECTRUM_MACHINE_PLUS3:
-  case LIBSPECTRUM_MACHINE_PLUS3E: case LIBSPECTRUM_MACHINE_128E:
-  case LIBSPECTRUM_MACHINE_TC2068: case LIBSPECTRUM_MACHINE_TS2068:
-  case LIBSPECTRUM_MACHINE_PENT:
-  case LIBSPECTRUM_MACHINE_PENT512: case LIBSPECTRUM_MACHINE_PENT1024:
-  case LIBSPECTRUM_MACHINE_SCORP:
-  case LIBSPECTRUM_MACHINE_SE:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_AY; break;
-  default:
-    break;
-  }
 
-  /* 128K Spectrum-style 0x7ffd memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_128: case LIBSPECTRUM_MACHINE_PLUS2:
-  case LIBSPECTRUM_MACHINE_PLUS2A: case LIBSPECTRUM_MACHINE_PLUS3:
-  case LIBSPECTRUM_MACHINE_PLUS3E: case LIBSPECTRUM_MACHINE_128E:
-  case LIBSPECTRUM_MACHINE_PENT:
-  case LIBSPECTRUM_MACHINE_PENT512: case LIBSPECTRUM_MACHINE_PENT1024:
-  case LIBSPECTRUM_MACHINE_SCORP:
-/* FIXME: SE needs to have this capability to be considered a 128k machine */
-  case LIBSPECTRUM_MACHINE_SE:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY; break;
-  default:
-    break;
-  }
+  case LIBSPECTRUM_MACHINE_16:
+  case LIBSPECTRUM_MACHINE_48:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_BEEPER;
 
-  /* +3 Spectrum-style 0x1ffd memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_PLUS2A: case LIBSPECTRUM_MACHINE_PLUS3:
-  case LIBSPECTRUM_MACHINE_PLUS3E: case LIBSPECTRUM_MACHINE_128E:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_MEMORY; break;
-  default:
-    break;
-  }
+  case LIBSPECTRUM_MACHINE_UNKNOWN:
+    return 0;
 
-  /* +3 Spectrum-style disk */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_PLUS3: case LIBSPECTRUM_MACHINE_PLUS3E:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_DISK; break;
-  default:
-    break;
-  }
-
-  /* T[CS]20[46]8-style 0x00fd memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_TC2048: case LIBSPECTRUM_MACHINE_TC2068:
-  case LIBSPECTRUM_MACHINE_TS2068:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_MEMORY; break;
-  default:
-    break;
-  }
-
-  /* T[CS]20[46]8-style 0x00ff video mode selection */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_TC2048: case LIBSPECTRUM_MACHINE_TC2068:
-  case LIBSPECTRUM_MACHINE_TS2068: case LIBSPECTRUM_MACHINE_SE:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO; break;
-  default:
-    break;
-  }
-
-  /* Built-in TRDOS-style disk */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_PENT:
-  case LIBSPECTRUM_MACHINE_PENT512: case LIBSPECTRUM_MACHINE_PENT1024:
-  case LIBSPECTRUM_MACHINE_SCORP:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK; break;
-  default:
-    break;
-  }
-
-  /* T[SC]2068-style cartridge port */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_TC2068: case LIBSPECTRUM_MACHINE_TS2068:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_DOCK; break;
-  default:
-    break;
-  }
-
-  /* Sinclair-style joystick ports */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_PLUS2: case LIBSPECTRUM_MACHINE_PLUS2A:
-  case LIBSPECTRUM_MACHINE_PLUS3: case LIBSPECTRUM_MACHINE_PLUS3E:
-  case LIBSPECTRUM_MACHINE_128E:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_SINCLAIR_JOYSTICK; break;
-  default:
-    break;
-  }
-
-  /* Kempston-style joystick ports */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_TC2048:
-  case LIBSPECTRUM_MACHINE_SE:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_KEMPSTON_JOYSTICK; break;
-  default:
-    break;
-  }
-
-  /* Scorpion-style 0x1ffd memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_SCORP:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_SCORP_MEMORY; break;
-  default:
-    break;
-  }
-
-  /* M1 cycles forced to start on even tstates */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_SCORP:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_EVEN_M1; break;
-  default:
-    break;
-  }
-
-  /* SE-style 0x7ffd and 0x00fd memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_SE:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_SE_MEMORY; break;
-  default:
-    break;
-  }
-
-  /* NTSC display */
-  switch( type ) {
   case LIBSPECTRUM_MACHINE_48_NTSC:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_NTSC |
+           LIBSPECTRUM_MACHINE_CAPABILITY_BEEPER;
+
+  case LIBSPECTRUM_MACHINE_TC2048:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO    |
+           LIBSPECTRUM_MACHINE_CAPABILITY_KEMPSTON_JOYSTICK;
+
+  case LIBSPECTRUM_MACHINE_TC2068:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO    |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_DOCK;
+
   case LIBSPECTRUM_MACHINE_TS2068:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_NTSC; break;
-  default:
-    break;
-  }
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO    |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_DOCK     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_NTSC;
 
-  /* Pentagon 512-style memory paging */
-  switch( type ) {
+  case LIBSPECTRUM_MACHINE_128:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY;
+
+  case LIBSPECTRUM_MACHINE_128E:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SINCLAIR_JOYSTICK;
+
+  case LIBSPECTRUM_MACHINE_PLUS2:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SINCLAIR_JOYSTICK;
+
+  case LIBSPECTRUM_MACHINE_PLUS2A:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SINCLAIR_JOYSTICK;
+
+  case LIBSPECTRUM_MACHINE_PLUS3:
+  case LIBSPECTRUM_MACHINE_PLUS3E:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PLUS3_DISK     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SINCLAIR_JOYSTICK;
+
+  case LIBSPECTRUM_MACHINE_PENT:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK;
+
   case LIBSPECTRUM_MACHINE_PENT512:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY;
+
   case LIBSPECTRUM_MACHINE_PENT1024:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY; break;
-  default:
-    break;
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY |
+           LIBSPECTRUM_MACHINE_CAPABILITY_PENT1024_MEMORY;
+
+  case LIBSPECTRUM_MACHINE_SCORP:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY             |
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK     |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SCORP_MEMORY   |
+           LIBSPECTRUM_MACHINE_CAPABILITY_EVEN_M1;
+
+  case LIBSPECTRUM_MACHINE_SE:
+    return LIBSPECTRUM_MACHINE_CAPABILITY_AY                |
+    /* FIXME: SE needs to have this capability to be considered a 128k machine */
+           LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY        |
+           LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO       |
+           LIBSPECTRUM_MACHINE_CAPABILITY_KEMPSTON_JOYSTICK |
+           LIBSPECTRUM_MACHINE_CAPABILITY_SE_MEMORY;
+
   }
 
-  /* Pentagon 1024-style memory paging */
-  switch( type ) {
-  case LIBSPECTRUM_MACHINE_PENT1024:
-    capabilities |= LIBSPECTRUM_MACHINE_CAPABILITY_PENT1024_MEMORY; break;
-  default:
-    break;
-  }
-
-  return capabilities;
+  return 0;
 }
 
 /* Given a buffer and optionally a filename, make a best guess as to
@@ -448,7 +372,8 @@ libspectrum_identify_file_with_class(
   const char *filename, const unsigned char *buffer, size_t length )
 {
   libspectrum_error error;
-  char *new_filename = NULL; unsigned char *new_buffer; size_t new_length;
+  char *new_filename = NULL; unsigned char *new_buffer = NULL;
+  size_t new_length;
 
   error = libspectrum_identify_file_raw( type, filename, buffer, length );
   if( error ) return error;
@@ -500,8 +425,7 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
     const char *signature; size_t offset, length; int sig_score;
   };
 
-  struct type *ptr,
-    types[] = {
+  static const struct type types[] = {
       
       { LIBSPECTRUM_ID_RECORDING_RZX, "rzx", 3, "RZX!",		    0, 4, 4 },
 
@@ -509,6 +433,7 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
       /* Peter McGavin's Spectrum Emulator on the Amiga used .snapshot for sna
          snaps */
       { LIBSPECTRUM_ID_SNAPSHOT_SNA,  "snapshot", 3, NULL,	    0, 0, 0 },
+      { LIBSPECTRUM_ID_SNAPSHOT_DSNAP,  "s", 3, NULL,		    0, 0, 0 },
       { LIBSPECTRUM_ID_SNAPSHOT_SNP,  "snp", 3, NULL,		    0, 0, 0 },
       { LIBSPECTRUM_ID_SNAPSHOT_SP,   "sp",  3, "\x53\x50\0",	    0, 3, 1 },
       { LIBSPECTRUM_ID_SNAPSHOT_SZX,  "szx", 3, "ZXST",		    0, 4, 4 },
@@ -549,7 +474,6 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
       { LIBSPECTRUM_ID_DISK_IMG,      "img", 3, NULL,		    0, 0, 0 },
 
       { LIBSPECTRUM_ID_DISK_UDI,      "udi", 3, "UDI!",		    0, 4, 4 },
-      { LIBSPECTRUM_ID_DISK_IPF,      "ipf", 3, "CAPS",             0, 4, 4 },
       { LIBSPECTRUM_ID_DISK_ECPC,     "dsk", 3, "EXTENDED", 0, 8, 4 },
       { LIBSPECTRUM_ID_DISK_CPC,      "dsk", 3, "MV - CPC", 0, 8, 4 },
       { LIBSPECTRUM_ID_DISK_FDI,      "fdi", 3, "FDI",              0, 3, 4 },
@@ -572,6 +496,7 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
 
     };
 
+  const struct type *ptr;
   const char *extension = NULL;
   int score, best_score, best_guess, duplicate_best;
 
@@ -683,7 +608,6 @@ libspectrum_identify_class( libspectrum_class_t *libspectrum_class,
     *libspectrum_class = LIBSPECTRUM_CLASS_COMPRESSED; return 0;
 
   case LIBSPECTRUM_ID_DISK_DSK:
-  case LIBSPECTRUM_ID_DISK_IPF:
   case LIBSPECTRUM_ID_DISK_CPC:
   case LIBSPECTRUM_ID_DISK_ECPC:
     *libspectrum_class = LIBSPECTRUM_CLASS_DISK_PLUS3; return 0;
@@ -718,6 +642,7 @@ libspectrum_identify_class( libspectrum_class_t *libspectrum_class,
   case LIBSPECTRUM_ID_SNAPSHOT_SZX:
   case LIBSPECTRUM_ID_SNAPSHOT_Z80:
   case LIBSPECTRUM_ID_SNAPSHOT_ZXS:
+  case LIBSPECTRUM_ID_SNAPSHOT_DSNAP:
     *libspectrum_class = LIBSPECTRUM_CLASS_SNAPSHOT; return 0;
 
   case LIBSPECTRUM_ID_TAPE_TAP:
@@ -756,10 +681,12 @@ libspectrum_identify_class( libspectrum_class_t *libspectrum_class,
 }
 
 libspectrum_error
-libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
+libspectrum_uncompress_file( unsigned char **new_buffer GCC_UNUSED,
+                             size_t *new_length,
 			     char **new_filename, libspectrum_id_t type,
-			     const unsigned char *old_buffer,
-			     size_t old_length, const char *old_filename )
+			     const unsigned char *old_buffer GCC_UNUSED,
+			     size_t old_length GCC_UNUSED,
+                             const char *old_filename )
 {
   libspectrum_class_t class;
   libspectrum_error error;
@@ -799,7 +726,8 @@ libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
     }
 
     error = libspectrum_bzip2_inflate( old_buffer, old_length,
-				       new_buffer, new_length );
+				       new_buffer, new_length,
+                                       LIBSPECTRUM_MAX_UNCOMPRESSED_FILE );
     if( error ) {
       if( new_filename ) libspectrum_free( *new_filename );
       return error;
@@ -830,7 +758,8 @@ libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
     }
       
     error = libspectrum_gzip_inflate( old_buffer, old_length,
-				      new_buffer, new_length );
+				      new_buffer, new_length,
+                                      LIBSPECTRUM_MAX_UNCOMPRESSED_FILE );
     if( error ) {
       if( new_filename ) libspectrum_free( *new_filename );
       return error;
@@ -838,10 +767,10 @@ libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
 
 #else				/* #ifdef HAVE_ZLIB_H */
 
-    libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
+    libspectrum_print_error( LIBSPECTRUM_ERROR_MISSING_ZLIB,
 			     "zlib not available to decompress gzipped file" );
     if( new_filename ) libspectrum_free( *new_filename );
-    return LIBSPECTRUM_ERROR_UNKNOWN;
+    return LIBSPECTRUM_ERROR_MISSING_ZLIB;
 
 #endif				/* #ifdef HAVE_ZLIB_H */
 
@@ -857,8 +786,10 @@ libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
       (*new_filename)[ strlen( *new_filename ) - 4 ] = '\0';
     }
 
-    error = libspectrum_zip_blind_read( old_buffer, old_length,
-                                        new_buffer, new_length );
+    error = libspectrum_zip_blind_read(
+      old_buffer, old_length, new_buffer, new_length,
+      LIBSPECTRUM_MAX_UNCOMPRESSED_FILE
+    );
     if( error ) {
       if( new_filename ) libspectrum_free( *new_filename );
       return error;
@@ -1011,13 +942,7 @@ libspectrum_read_dword( const libspectrum_byte **buffer )
 {
   libspectrum_dword value;
 
-  /* Shift as libspectrum_dword: (*buffer)[3] promotes to int, so the
-     multiply by 0x1000000 overflows a signed int for any byte >= 0x80,
-     which is undefined and reachable from every chunk length in a file. */
-  value = ( (libspectrum_dword)(*buffer)[0]       ) |
-          ( (libspectrum_dword)(*buffer)[1] <<  8 ) |
-          ( (libspectrum_dword)(*buffer)[2] << 16 ) |
-          ( (libspectrum_dword)(*buffer)[3] << 24 );
+  value = libspectrum_read_dword_le( *buffer );
 
   (*buffer) += 4;
 

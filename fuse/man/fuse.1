@@ -1,8 +1,11 @@
+'\" t
 .\" -*- nroff -*-
 .\"
 .\" fuse.1: Fuse man page
-.\" Copyright (c) 2001-2018 Russell Marks, Philip Kendall, Darren Salt,
+.\" Copyright (c) 2001-2026 Russell Marks, Philip Kendall, Darren Salt,
 .\"                         Fredrick Meunier, Stuart Brady
+.\" Copyright (c) 2021-2026 Sergio Baldoví
+.\" Copyright (c) 2026 Alberto Garcia
 .\"
 .\" This program is free software; you can redistribute it and/or modify
 .\" it under the terms of the GNU General Public License as published by
@@ -23,7 +26,7 @@
 .\" E-mail: philip-fuse@shadowmagic.org.uk
 .\"
 .\"
-.TH fuse 1 "27th February, 2021" "Version 1.6.0" "Emulators"
+.TH fuse 1 "31th October, 2026" "1.10.1" "Emulators"
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -96,17 +99,129 @@ option.
 .PP
 .B \-\-aspect\-hint
 .RS
-Specify whether the GTK and Xlib user interfaces should `hint' to the
+Specify whether the Xlib user interface should `hint' to the
 window manager about the preferred aspect ratio for the graphics
 window, thus preventing resizing to non-square sizes which lead to
-Fuse not displaying correctly. This option has been observed to cause
-problems with some window managers when using the GTK UI which can
-prevent the window from being resized or moved at all. (Enabled by
-default, but you can use
+Fuse not displaying correctly. (Enabled by default, but you can use
 .RB ` \-\-no\-aspect\-hint '
-to disable). See also the
-.RB ` \-\-strict\-aspect\-hint '
-option.
+to disable).
+.RE
+.PP
+.B \-\-automation\-capture\-audio
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Requests that the final mixed
+PCM of a development automation scenario is written as a WAV file in the
+output directory. Overrides --no\-sound because sound synthesis must run for
+capture, but it never opens a host sound device.
+.RE
+.PP
+.B \-\-automation\-capture\-screen
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Requests that the final
+screen of a development automation scenario is written as a PNG file in the
+output directory.
+.RE
+.PP
+.B \-\-automation\-disk\-idle\-frames
+.I count
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Sets the number of completed
+machine frames of observed disk motor inactivity required before a
+--automation\-until\-disk\-idle scenario completes; defaults to 50.
+.RE
+.PP
+.B \-\-automation\-failure\-pc
+.I address
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Stops a development
+automation scenario unsuccessfully when the program counter reaches the given
+address. Requires --automation\-success\-pc.
+.RE
+.PP
+.B \-\-automation\-failure\-pc\-ignore
+.I n
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Ignores the first n hits of
+the --automation\-failure\-pc address before it becomes fatal.
+.RE
+.PP
+.B \-\-automation\-frames
+.I count
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Requests a one-shot
+development automation scenario that stops after the given count of completed
+machine frames.
+.RE
+.PP
+.B \-\-automation\-max\-frames
+.I count
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Supplies the frame deadline
+for a PC-condition, RZX completion or disk idle run.
+.RE
+.PP
+.B \-\-automation\-output
+.I directory
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Selects an existing directory
+in which the one-shot result artifacts of a development automation scenario
+are written. Fuse does not create the directory.
+.RE
+.PP
+.B \-\-automation\-sample\-tstates
+.I count
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Delays the stop of a
+fixed-frame automation scenario until at least
+.I count
+T-states (1 to 5000) have elapsed inside the final frame, so the CPU can
+run past the frame interrupt before the stop state is captured. The
+scenario result records the sampled CPU state under
+.B state.cpu ,
+including
+.B pc
+and
+.B frame_tstate ,
+and Z80 instruction boundaries can overshoot
+.I count
+slightly. The screenshot is still the last completed display frame, and
+the option is not accepted for PC-condition, RZX completion or disk idle
+scenarios.
+.RE
+.PP
+.B \-\-automation\-success\-pc
+.I address
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Stops a development
+automation scenario successfully when the program counter reaches the given
+address. Required by every PC-condition run.
+.RE
+.PP
+.B \-\-automation\-until\-disk\-idle
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Requests that the automation
+scenario stops after observed disk motor activity becomes idle. Must be paired
+with --automation\-max\-frames and can be refined with
+--automation\-disk\-idle\-frames.
+.RE
+.PP
+.B \-\-automation\-until\-rzx\-end
+.RS
+Development option, available when Fuse is configured with the
+\(lq\-\-enable\-automation\(rq development flag. Requests that the automation
+scenario stops when RZX playback completes or fails. Must be paired with
+--automation\-max\-frames.
 .RE
 .PP
 .B \-\-autosave\-settings
@@ -156,9 +271,8 @@ and select Pentagon mode on startup.
 .B \-\-bw\-tv
 .RS
 Specify whether the display should simulate a colour or black and
-white television. This option is effective under the GTK, Win32, Xlib
-and SDL user interfaces: the others will always simulate a colour TV.
-The same as the General Options dialog's
+white television. This option is effective under every Fuse user
+interface. The same as the General Options dialog's
 .I "Black and white TV"
 option.
 .RE
@@ -188,6 +302,53 @@ The same as the RZX Options dialog's
 option.
 .RE
 .PP
+.B \-\-composite\-filter\-artifacts
+.I value
+.br
+.B \-\-composite\-filter\-bleed
+.I value
+.br
+.B \-\-composite\-filter\-brightness
+.I value
+.br
+.B \-\-composite\-filter\-contrast
+.I value
+.br
+.B \-\-composite\-filter\-fringing
+.I value
+.br
+.B \-\-composite\-filter\-gamma
+.I value
+.br
+.B \-\-composite\-filter\-hue
+.I value
+.br
+.B \-\-composite\-filter\-resolution
+.I value
+.br
+.B \-\-composite\-filter\-saturation
+.I value
+.br
+.B \-\-composite\-filter\-sharpness
+.I value
+.RS
+Set the tuning parameters used by the PAL TV and NTSC TV composite
+filters. Each value is an integer in the range \-100 to 100. These
+options correspond to the Filter Options dialog's
+.IR Artifacts ,
+.IR Bleed ,
+.IR Brightness ,
+.IR Contrast ,
+.IR Fringing ,
+.IR Gamma ,
+.IR Hue ,
+.IR Resolution ,
+.IR Saturation
+and
+.I Sharpness
+controls respectively.
+.RE
+.PP
 .B \-\-compress\-rzx
 .RS
 Specify whether RZX files should be written out compressed. (Enabled
@@ -212,7 +373,7 @@ option.
 .B \-\-covox
 .RS
 Emulate a Covox sound interface for Pentagon/Scorpion. Same as the
-General Peripherals Options dialog's
+Sound Peripherals Options dialog's
 .I "Covox"
 option.
 .RE
@@ -472,7 +633,7 @@ are `320' (which corresponds to a 320\(mu240\(mu256 mode), the default and
 .PP
 .B \-\-fuller
 .RS
-Emulate a Fuller Box interface. Same as the General Peripherals Options dialog's
+Emulate a Fuller Box interface. Same as the Sound Peripherals Options dialog's
 .I "Fuller Box"
 option.
 .RE
@@ -480,7 +641,10 @@ option.
 .B \-\-full\-screen
 .RS
 Specify whether Fuse should run in full screen mode.
-This option is effective only under the SDL UI.
+This option is effective under the GTK and SDL2 UIs.
+.PP
+Under SDL2, Fuse uses desktop fullscreen: the current desktop display mode is
+kept and Fuse scales the emulated display to fit it.
 .RE
 .PP
 .B \-g
@@ -513,11 +677,13 @@ which uses no filtering. The available options are
 .IR tv2x ,
 .IR tv3x ,
 .IR tv4x ,
-.IR paltv ,
 .IR paltv2x ,
 .IR paltv3x ,
+.IR paltv4x ,
+.IR ntsctv2x ,
+.IR ntsctv3x ,
 and
-.IR paltv4x .
+.IR ntsctv4x .
 See the
 .B "GRAPHICS FILTERS"
 section for more details.
@@ -566,32 +732,6 @@ option.
 Emulate an issue\ 2 keyboard. Same as the General Options dialog's
 .I "Issue\ 2 keyboard"
 option.
-.RE
-.PP
-.B \-j
-.I device
-.br
-.B \-\-joystick\-1
-.I device
-.RS
-Read from
-.I device
-to emulate the first joystick. Fuse will use either
-.RI ` /dev/input/js0 '
-or
-.RI ` /dev/js0 '
-by default.
-.RE
-.PP
-.B \-\-joystick\-2
-.I device
-.RS
-As for
-.B \-\-joystick\-1
-but for the second joystick; the default here is either
-.RI ` /dev/input/js1 '
-or
-.RI ` /dev/js1 "'."
 .RE
 .PP
 .B \-\-joystick\-1\-output
@@ -720,8 +860,14 @@ Select which Fuse key code should be triggered by the applicable
 real joystick button press. The codes are the Fuse keyboard codes
 corresponding to the keys. The default value is
 .I 4096
-which corresponds to the virtual joystick fire button. Same as the
-Joysticks Options dialog's
+which corresponds to the virtual joystick fire button, except for button 2
+on each real joystick, which defaults to
+.I 4097
+(Menu). On widget-based user interfaces, Menu opens Fuse's main menu;
+on GTK3 and other interfaces without a widget menu, it acts as joystick
+fire instead. GTK3 offers only Joystick Fire, not Menu, in its joystick
+button selector. These settings correspond to the Joysticks Options
+dialog's
 .I "Joystick fire"
 options.
 .RE
@@ -838,7 +984,7 @@ and
 .B \-\-melodik
 .RS
 Emulate a Melodik AY\ interface for 16/48k\ Spectrums. Same as the
-General Peripherals Options dialog's
+Sound Peripherals Options dialog's
 .I "Melodik"
 option.
 .RE
@@ -979,15 +1125,6 @@ option.
 .I file
 .RS
 Insert the specified file into the emulated Opus Discovery's drive\ 1.
-.RE
-.PP
-.B \-\-pal\-tv2x
-.RS
-Specify whether the PAL\ TV\ 2x, PAL\ TV\ 3x and PAL\ TV\ 4x scalers should
-also produce scanlines along the lines of the TV\ 2x and Timex\ TV scalers.
-The same as the General Options dialog's
-.I "PAL-TV use TV2x effect"
-option.
 .RE
 .PP
 .B \-\-phantom\-typist\-mode
@@ -1268,6 +1405,9 @@ are not.
 .B \-\-rom\-opus
 .I file
 .br
+.B \-\-rom\-sp0256
+.I file
+.br
 .B \-\-rom\-speccyboot
 .I file
 .br
@@ -1275,6 +1415,9 @@ are not.
 .I file
 .br
 .B \-\-rom\-usource
+.I file
+.br
+.B \-\-rom\-uspeech
 .I file
 .RS
 Specify the file to be used for ROM(s) used for each peripheral. The
@@ -1299,10 +1442,14 @@ the Opus Discovery ROM
 .RI ( opus.rom ),
 the SpeccyBoot ROM
 .RI ( speccyboot\-1.4.rom ),
+the SP0256 ROM
+.RI ( sp0256-al2.rom ),
 the TTX2000S ROM
 .RI ( ttx2000s.rom ),
 and the \(mcSource ROM
-.RI ( usource.rom ).
+.RI ( usource.rom ),
+the \(mcSpeech ROM
+.RI ( uspeech.rom ).
 .PP
 The names in brackets denote the defaults. Note that not all these ROMs
 are supplied with Fuse \(em you must supply your own copies of those which
@@ -1340,16 +1487,6 @@ to disable). Same as the RZX Options dialog's
 .I "Create autosaves"
 option;
 see there for more details.
-.RE
-.PP
-.B \-\-sdl\-fullscreen\-mode
-.I mode
-.RS
-Select a screen resolution for full screen mode. Available values for
-.IR mode " are listed in a table, when Fuse is called with"
-.B \-\-sdl\-fullscreen\-mode
-.IR list " command line option."
-This option is effective only under the SDL UI.
 .RE
 .PP
 .B \-\-separation
@@ -1418,6 +1555,15 @@ you can use
 to disable). Same as the Sound Options dialog's
 .I "Sound enabled"
 option.
+.PP
+To prevent some audio devices from cutting off tones after short silent
+passages, Fuse replaces exact-zero final audio samples with balanced,
+randomly oriented pairs of +1 and -1 in 16-bit PCM. Nonzero samples are
+unchanged, and the inserted noise has no accumulating DC bias. This affects
+both playback and recordings, independently of speaker type. It may keep a
+connected device unmuted, exposing its existing background hiss. It does not
+keep an audio stream running when playback stops, and may not prevent muting
+on devices with higher signal thresholds.
 .RE
 .PP
 .B \-d
@@ -1427,7 +1573,7 @@ option.
 .I device
 .RS
 Specify the sound output device to use and any options to give that
-device. If you are not using the SDL UI or using
+device. If you are not using SDL2 or using
 .I libao
 or
 .I "libasound (ALSA)"
@@ -1436,10 +1582,10 @@ then the
 .I "device"
 parameter just specifies the device to be used for sound output.
 .PP
-If you are using the SDL UI, the
+If you are using SDL2 for sound output, the
 .I "device"
-parameter allows you to specify the
-audio driver to be used (e.g. dsp, alsa, dma, esd and arts).
+parameter allows you to specify the SDL2 audio driver to be used
+(e.g. coreaudio, alsa or pulseaudio).
 .PP
 If you are using
 .I libao
@@ -1729,14 +1875,6 @@ causes Fuse to request a sound buffer of 2646 bytes and print info to
 .br
 .RE
 .PP
-.B \-\-sound\-force\-8bit
-.RS
-Force the use of 8-bit sound, even if 16-bit is possible. Same as the
-Sound Options dialog's
-.I "Force 8-bit"
-option.
-.RE
-.PP
 .B \-f
 .I frequency
 .br
@@ -1752,8 +1890,8 @@ support a single frequency or a limited range (e.g.
 .B \-\-speaker\-type
 .I type
 .RS
-Select the output speaker emulation, type can be TV speaker, Beeper
-or Unfiltered. Same as the Sound Options dialog's
+Select the output speaker emulation, type can be Automatic, TV speaker,
+Beeper or Unfiltered. Same as the Sound Options dialog's
 .I "Speaker type"
 option.
 .RE
@@ -1775,7 +1913,7 @@ Specify the TAP device to use for SpeccyBoot emulation.
 .PP
 .B \-\-specdrum
 .RS
-Emulate a SpecDrum interface. Same as the General Peripherals Options dialog's
+Emulate a SpecDrum interface. Same as the Sound Peripherals Options dialog's
 .I "SpecDrum"
 option. See the World of Spectrum Infoseek web page at
 .I http://www.worldofspectrum.org/infoseekid.cgi?id=1000062
@@ -1815,42 +1953,10 @@ option.
 .B \-\-statusbar
 .RS
 For the GTK and Win32 UI, enables the statusbar beneath the display. For the
-Xlib and SDL UI, enables the status icons showing whether the disk and tape are
+Xlib and SDL2 UI, enables the status icons showing whether the disk and tape are
 being accessed. Same as the General Options dialog's
 .I "Show statusbar"
 option.
-.RE
-.PP
-.B \-\-strict\-aspect\-hint
-.RS
-For the GTK UI, use stricter limits for the aspect ratio limits set
-by the
-.RB ` \-\-aspect\-hint '
-option. This can cause some window managers (for example,
-.IR metacity (1))
-to not allow the window to be resized and moved, but is necessary to
-prevent others (for example,
-.IR fvwm (1))
-from being able resize the window away from square.
-.RE
-.PP
-.B \-\-svga\-modes
-.I mode1,mode2,mode3
-.RS
-Specify which SVGA mode to use for the SVGAlib UI at different screen
-sizes. Available values for
-.IR mode1 ", " mode2 " and " mode3
-are listed in a table, when Fuse called with
-.B \-\-svga\-modes
-.I list
-command line option.
-When user select a not available mode for a size, Fuse just ignore
-and try to find the best mode for it. e.g. with
-.B "\-\-svga\-modes 0,0,12"
-Fuse use the specified 1024\(mu768\(mu256 SVGA mode for triple size filters,
-but select SVGA modes automatically for normal or double size filters.
-The above mode number is just an example, and mode numbers and their
-meanings may vary graphics card by graphics card.
 .RE
 .PP
 .B \-t
@@ -1938,6 +2044,13 @@ Emulate a \(mcSource interface. Same as the General Peripherals Options dialog's
 option.
 .RE
 .PP
+.B \-\-uspeech
+.RS
+Emulate a \(mcSpeech interface. Same as the Sound Peripherals Options dialog's
+.I "\(mcSpeech"
+option.
+.RE
+.PP
 .B \-V
 .br
 .B \-\-version
@@ -1978,6 +2091,15 @@ option.
 Sets the relative volume of the SpecDrum from a range of 0\(en100%.
 Same as the Sound Options dialog's
 .I "SpecDrum volume"
+option.
+.RE
+.PP
+.B \-\-volume\-uspeech
+.I volume
+.RS
+Sets the relative volume of the \(mcSpeech from a range of 0\(en100%.
+Same as the Sound Options dialog's
+.I "uSpeech volume"
 option.
 .RE
 .PP
@@ -2089,7 +2211,7 @@ section for details.
 .\"
 .SH "THE VARIOUS FRONT-ENDS"
 Fuse supports various front-ends, or UIs (user interfaces). The usual
-one is GTK-based, but there are also SDL, Win32, Xlib, SVGAlib and
+one is GTK-based, but there are also SDL2, Win32, Xlib and
 framebuffer ones.
 .PP
 The important difference to note is that GTK and Win32 versions uses
@@ -2445,21 +2567,13 @@ options.
 .I "Black and white TV"
 .RS
 This option allows you to choose whether to simulate a colour or black
-and white television. This is effective only under the GTK, Win32, Xlib and
-SDL user interfaces: the others will always simulate a colour TV.
-.RE
-.PP
-.I "PAL-TV use TV2x effect"
-.RS
-This option allows you to choose whether the PAL\ TV\ 2x and higher scalers
-also reproduce scanlines in the same way as the TV\ 2x, TV\ 3x and Timex\ TV
-scalers.
+and white television. This is effective under every Fuse user interface.
 .RE
 .PP
 .I "Show statusbar"
 .RS
 For the GTK and Win32 UI, enables the statusbar beneath the display. For the
-SDL UI, enables the status icons showing whether the disk and tape are
+SDL2 UI, enables the status icons showing whether the disk and tape are
 being accessed. This option has no effect for the other user
 interfaces.
 .RE
@@ -2525,7 +2639,9 @@ If this option is enabled, Fuse will attempt to detect when a loading
 routine is in progress, and then automatically start the virtual tape
 to load the program in. This is done by using a heuristic to identify
 a loading routine, so is by no means infallible, but works in most
-cases.
+cases. After reaching the end of a tape, automatic detection will not
+restart it from the beginning. Insert another tape, select or rewind a
+tape, or start playback manually to allow playback again.
 .RE
 .PP
 .I "Phantom typist mode"
@@ -2651,22 +2767,16 @@ ACB stereo (for sound from the 128 and other clone's AY-3-8912 sound
 chip).
 .RE
 .PP
-.I "Force 8-bit"
-.RS
-Force the use of 8-bit sound even if 16-bit (the default) is
-available. Note that (when the option is enabled) if 8-bit sound isn't
-available then there will be no sound at all, so it's best not to use
-this option unless you have a specific need for it.
-.RE
-.PP
 .I "Speaker type"
 .RS
-This option allows the emulation of the sound output system to be
-modified. Different choices of speaker limit the bass and treble
-response that can be produced from the machine. Choose between a
-\(lqTV\(rq type speaker and a small \(lqBeeper\(rq type speaker that
-significantly limits bass and treble response. Choose \(lqUnfiltered\(rq
-to get unmodified (but less accurate) sound output.
+Choose the character of the emulated sound output. \(lqAutomatic\(rq uses the
+built-in speaker response for machines which have one and the TV speaker
+response for other machines. A Currah \(mcSpeech also selects the TV response.
+\(lqTV speaker\(rq is suited to sound heard through a TV or an external speaker
+connected to the MIC socket. \(lqBeeper\(rq emulates a built-in speaker.
+\(lqUnfiltered\(rq gives the direct sound signal without speaker colouring. The
+non-automatic choices apply to every machine. Speaker colouring does not alter
+unrelated sound interfaces such as Covox or SpecDrum.
 .RE
 .PP
 .I "AY volume"
@@ -2687,6 +2797,11 @@ Sets the relative volume of the Covox from a range of 0\(en100%.
 .I "SpecDrum volume"
 .RS
 Sets the relative volume of the SpecDrum from a range of 0\(en100%.
+.RE
+.PP
+.I "uSpeech volume"
+.RS
+Sets the relative volume of the \(mcSpeech from a range of 0\(en100%.
 .RE
 .RE
 .PP
@@ -2720,6 +2835,11 @@ menu.
 .RS
 If this option is selected, Fuse will emulate a Kempston mouse interface.
 .PP
+With the SDL2 UI, middle click (or middle button release) on the
+Spectrum display toggles mouse grab when the Kempston mouse is enabled.
+When grabbed, SDL2 uses relative mouse mode so motion is no longer limited by
+the host pointer reaching the edge of the screen.
+.PP
 If you're using Fuse full-screen, your mouse is automatically used as if
 attached to the Kempston interface. Otherwise, you'll need to click on the
 Spectrum display in order to tell Fuse to grab the pointer (and make it
@@ -2738,21 +2858,6 @@ connected mouse may be used.
 .RS
 If this option is enabled, the left and right mouse buttons will be swapped
 when emulating a Kempston mouse.
-.RE
-.PP
-.I "Fuller Box"
-.RS
-If this option is selected, Fuse will emulate a Fuller Box AY sound and
-joystick interface. This emulation is only available for the 16k, 48k and
-TC2048 machines.
-.RE
-.PP
-.I "Melodik"
-.RS
-If this option is selected, Fuse will emulate a Melodik AY sound interface.
-These interfaces and many similar ones were produced to make the 48K\ Spectrum
-compatible with the same AY music as the 128K\ Spectrum. This emulation is only
-available for the 16k, 48k and TC2048 machines.
 .RE
 .PP
 .I "Interface\ 1"
@@ -2823,15 +2928,6 @@ web page at
 for more details.
 .RE
 .PP
-.I "SpecDrum interface"
-.RS
-If this option is selected, Fuse will emulate a Cheetah SpecDrum sound
-interface.  See the World of Spectrum Infoseek web page at
-.I http://www.worldofspectrum.org/infoseekid.cgi?id=1000062
-for manuals, software and more. This emulation is only available for
-the 48k, 128k and TC2048 machines.
-.RE
-.PP
 .I "Spectranet"
 .RS
 If this option is selected, Fuse will emulate the Spectranet interface,
@@ -2863,6 +2959,20 @@ See the World of Spectrum Infoseek web page at
 .I http://www.worldofspectrum.org/infoseekid.cgi?id=1000080
 for the manual.
 .RE
+.RE
+.PP
+.I "Options, Peripherals, Sound..."
+.RS
+Display the Sound Peripherals Options dialog, letting you configure the
+sound interface peripherals which Fuse will consider to be attached to
+the emulated machine. (With the widget UI, the keys shown in brackets
+toggle the options,
+.I Enter
+confirms any changes, and
+.I Esc
+aborts). Note that any changed settings only apply to the
+currently-running Fuse. Also note that any changes that enable and disable
+peripherals may result in a hard reset of the emulated machine.
 .PP
 .I "Covox interface"
 .RS
@@ -2870,6 +2980,38 @@ If this option is selected, Fuse will emulate a Covox digital sound
 interface. This emulation is only available for the Pentagon, Pentagon 512k,
 Pentagon 1024k and Scorpion machines. The Pentagon variants use port 0xfb and
 the Scorpion version uses port 0xdd.
+.RE
+.PP
+.I "Fuller Box"
+.RS
+If this option is selected, Fuse will emulate a Fuller Box AY sound and
+joystick interface. This emulation is only available for the 16k, 48k and
+TC2048 machines.
+.RE
+.PP
+.I "Melodik"
+.RS
+If this option is selected, Fuse will emulate a Melodik AY sound interface.
+These interfaces and many similar ones were produced to make the 48K\ Spectrum
+compatible with the same AY music as the 128K\ Spectrum. This emulation is only
+available for the 16k, 48k and TC2048 machines.
+.RE
+.PP
+.I "SpecDrum interface"
+.RS
+If this option is selected, Fuse will emulate a Cheetah SpecDrum sound
+interface.  See the World of Spectrum Infoseek web page at
+.I http://www.worldofspectrum.org/infoseekid.cgi?id=1000062
+for manuals, software and more. This emulation is only available for
+the 48k, 128k and TC2048 machines.
+.RE
+.PP
+.I "\(mcSpeech"
+.RS
+If this option is selected, Fuse will emulate a Currah \(mcSpeech interface.
+See the World of Spectrum Infoseek web page at
+.I http://www.worldofspectrum.org/infoseekid.cgi?id=1000081
+for the manual, software and more.
 .RE
 .RE
 .PP
@@ -3234,7 +3376,7 @@ section for more details.
 .I "Options, Full Screen"
 .RS
 Switch Fuse between full screen and windowed mode.
-This menu is only available under the SDL UI.
+This menu is only available under the GTK and SDL2 UIs.
 .RE
 .PP
 .I "Options, Disk Options..."
@@ -3379,15 +3521,15 @@ and
 .I "Options, Save"
 .RS
 This will cause Fuse's current options to be written to
-.I .fuserc
-in your home directory (Unix-like systems), or
-.I fuse.cfg
-in your %USERPROFILE% folder (Windows), from which they will be
+a configuration file in your home directory, from which they will be
 picked up again when Fuse is restarted. The best way to update
 this file is by using this option, but it's a simple XML file if
 .I libxml2
 was available when Fuse was compiled (otherwise, plain text), and
 shouldn't be too hard to edit by hand if you really want to.
+See the
+.B "FILES"
+section for more details about location of this file.
 .RE
 .PP
 .I Pause
@@ -3403,13 +3545,18 @@ up the main menu.
 .br
 .I "Machine, Reset"
 .RS
-Reset the emulated Spectrum.
+Reset the emulated Spectrum. A soft reset preserves the active ROM and
+cartridge images loaded from a snapshot. Timex cartridge ROM and RAM
+contents are preserved, whether loaded from a cartridge image or a snapshot.
 .RE
 .PP
 .I "Machine, Hard reset"
 .RS
 Reset the emulated Spectrum. A hard reset is equivalent to turning the
-Spectrum's power off, and then turning it back on.
+Spectrum's power off, and then turning it back on; it reloads configured ROM
+and Interface\ 2 cartridge images. Timex cartridge ROM is retained and
+cartridge RAM is cleared, without reopening the cartridge image. This also
+applies to Timex cartridges restored from snapshots.
 .RE
 .PP
 .I F9
@@ -3553,21 +3700,51 @@ perhaps the only thing worth noting is that emulation is paused until
 you close the window.
 .RE
 .PP
+.I "Machine, Profiler"
+.RS
+Start or stop the built-in Z80 execution profiler. When profiling is
+started, Fuse records the cumulative number of t-states spent at each
+program counter address. When profiling is stopped, Fuse prompts for a
+filename and writes the collected data as text, one non-zero address per
+line, in the form
+.RB ` 0x1234,456 '
+where the first value is the address and the second is the cumulative
+t-state count.
+.PP
+This output can be converted with
+.BR profile2map (1)
+from the
+.B fuse-utils
+package into the opcode map-file format used by Gerton Lunter's
+.B Z80
+Spectrum emulator. Such map files can be used by external tools such as
+.B dZ80
+.RI ( "http://inkland.org.uk/dz80/" )
+to help distinguish executed code from unexecuted data.
+.RE
+.PP
 .I "Machine, NMI"
 .RS
 Sends a non-maskable interrupt to the emulated Spectrum. Due to a typo
 in the standard 48K ROM, this will cause a reset, but modified ROMs are
 available which make use of this feature. When the +D (or DISCiPLE) is
-emulated, this is used to access the +D (or DISCiPLE)'s screenshot and
+emulated, this can be used to access the +D (or DISCiPLE)'s screenshot and
 snapshot features (see the
 .B "+D EMULATION"
 and
 .B "DISCIPLE EMULATION"
-sections below).  For the DISCiPLE, Caps Shift must be held down whilst
-pressing the NMI button.  For some UIs, this may be tricky, or even
-impossible to do.  Note that GDOS on the DISCiPLE contains a bug which
-causes corruption of saved snapshots, and a failure to return from the
-NMI menu correctly.  This bug is not present in G+DOS on the +D.
+sections below). This item is a literal hardware NMI and does not press any
+Spectrum keys automatically.
+.RE
+.PP
+.I "Machine, DISCiPLE Magic Button"
+.RS
+On widget UIs, presses the DISCiPLE magic (NMI) button with Caps Shift held,
+allowing its snapshot menu to be entered despite menus releasing the emulated
+keyboard state. This item is available only when DISCiPLE hardware is active.
+Note that GDOS contains a bug which causes corruption of saved snapshots and
+a failure to return from the NMI menu correctly. This bug is not present in
+G+DOS on the +D.
 .RE
 .PP
 .I "Machine, Multiface Red Button"
@@ -3622,7 +3799,9 @@ starting the loading process in the emulated machine isn't enough. You
 also have to `press play', so to speak :\-), and this is how you do
 that. You may also need to `press play' like this in certain other
 circumstances, e.g. TZXs containing multi-load games may have a
-stop-the-tape request (which Fuse obeys).
+stop-the-tape request (which Fuse obeys). Manual playback can also restart a
+tape after it has reached the end; automatic loader detection deliberately
+does not restart an automatically rewound tape.
 .RE
 .PP
 .I "Media, Tape, Browse"
@@ -3942,13 +4121,19 @@ As above, but for the emulated DISCiPLE drives.
 .RS
 Insert a cartridge into the Timex\ 2068 dock. This will cause the
 emulated machine to be changed to the TC2068 (if it wasn't already
-a 2068 variant) and reset.
+a 2068 variant) and hard reset, as if the machine had been power cycled
+to change the physical cartridge. Any previous cartridge, including one
+restored from a snapshot, is replaced. Initial RAM contents supplied by
+the new cartridge image are retained. The cartridge data is retained in memory;
+subsequent resets do not require the original image file. A soft reset
+preserves cartridge RAM contents, while a hard reset clears them.
 .RE
 .PP
 .I "Media, Cartridge, Timex Dock, Eject"
 .RS
 Remove the cartridge from the Timex\ 2068 dock. This will cause the
-emulated machine to be reset.
+emulated machine to be hard reset, as if the machine had been power cycled
+to remove the physical cartridge.
 .RE
 .PP
 .I "Media, Cartridge, Interface\ 2, Insert..."
@@ -4149,7 +4334,7 @@ this problem, the
 .RB ` \-\-no\-aspect\-hint '
 option may help.
 .PP
-If you're using the SDL UI under X11 or GTK, the window will
+If you're using the SDL2 UI under X11 or GTK, the window will
 automatically resize to be the correct size for the graphics filter
 selected.
 .\"
@@ -4162,7 +4347,7 @@ emulating machine's monitor. These filters can be used to do various
 forms of smoothing, emulation of TV scanlines and various other
 possibilities. Support for graphics filters varies between the
 different user interfaces, but there are two general classes: the GTK,
-Win32, Xlib, SVGAlib and SDL user interfaces (and the saving of .png
+Win32, Xlib and SDL2 user interfaces (and the saving of .png
 screenshots) support `interpolating' filters which use a palette larger
 than the Spectrum's 16\ colours, while the framebuffer user interface
 currently does not support filters at all.
@@ -4173,7 +4358,7 @@ resolution. To deal with this, Fuse treats these machines as having a
 `normal' display size which is twice the size of a normal Spectrum's
 screen, leading to a different set of filters being available for
 these machines. Note that any of the double or triple-sizing filters
-are available for Timex machines only when using the SDL, Win32 or GTK
+are available for Timex machines only when using the SDL2, Win32 or GTK
 user interfaces.
 .PP
 The available filters, along with their short name used to select them
@@ -4205,15 +4390,13 @@ Scale the displayed screen up to double size.
 .PP
 .IR "Triple size " ( 3x )
 .RS
-Scale the displayed screen up to triple size. Available only with the
-GTK, Win32, Xlib and SDL user interfaces or when saving screenshots of
-non-Timex machines.
+Scale the displayed screen up to triple size. Available when saving
+screenshots of non-Timex machines.
 .RE
 .PP
 .IR "Quadruple size " ( 4x )
 .RS
-Scale the displayed screen up to quadruple size. Available only with the
-GTK, Win32 and SDL user interfaces.
+Scale the displayed screen up to quadruple size.
 .RE
 .PP
 .IR "2xSaI " ( 2xsai )
@@ -4236,9 +4419,8 @@ diagonal lines.
 .RS
 Very similar to
 .IR AdvMAME2x ,
-except that it triples the size of the displayed screen. Available
-only with the GTK, Win32, Xlib and SDL user interfaces or when saving
-screenshots of non-Timex machines.
+except that it triples the size of the displayed screen. Available when
+saving screenshots of non-Timex machines.
 .RE
 .PP
 .IR "TV\ 2x " ( tv2x )
@@ -4257,18 +4439,42 @@ is a single-sizing filter for Timex machines (note that this means TV\ 2X
 and Timex\ TV produce the same size output).
 .RE
 .PP
-.IR "PAL\ TV " ( paltv )
-.br
 .IR "PAL\ TV\ 2x " ( paltv2x )
 .br
 .IR "PAL\ TV\ 3x " ( paltv3x )
 .br
 .IR "PAL\ TV\ 4x " ( paltv4x )
 .RS
-Four filters which attempt to emulate the effect of the PAL TV system
-which layers a lower-resolution colour image over the top of a
-higher-resolution black-and-white image. The filters can also optionally
-add scanlines like the other TV series scalers.
+Three filters which emulate a PAL television picture rather than a
+simple RGB-style pixel enlargement. They model composite-video style
+behaviour such as colour blending, reduced chroma resolution and
+softening between neighbouring pixels, while scaling the screen by
+2\(mu, 3\(mu and 4\(mu respectively.
+.PP
+These filters use Fuse's composite filter controls, allowing the image
+to be tuned with settings such as hue, saturation, contrast,
+brightness, sharpness, gamma, resolution, artifacts, fringing and
+bleed.
+.RE
+.PP
+.IR "NTSC\ TV\ 2x " ( ntsctv2x )
+.br
+.IR "NTSC\ TV\ 3x " ( ntsctv3x )
+.br
+.IR "NTSC\ TV\ 4x " ( ntsctv4x )
+.RS
+Three filters which emulate an NTSC television picture rather than a
+simple RGB-style pixel enlargement. They model composite-video effects
+such as colour bleeding, fringing, artifacting and softening between
+neighbouring pixels, while scaling the screen by 2\(mu, 3\(mu and 4\(mu
+respectively.
+.PP
+These filters use the bundled
+.I snes_ntsc
+composite-video library by Shay Green ("blargg"). As with the PAL TV
+filters, the image can be tuned with the composite filter controls for
+hue, saturation, contrast, brightness, sharpness, gamma, resolution,
+artifacts, fringing and bleed.
 .RE
 .PP
 .IR "Dot matrix " ( dotmatrix )
@@ -4281,16 +4487,14 @@ display.
 .RS
 An interpolating Timex-specific filter which scales the Timex screen
 up to 1.5\(mu its usual size (which is therefore 3\(mu the size of a
-`normal' Spectrum screen). Available only for the GTK, Win32 and SDL
-user interfaces or when saving screenshots.
+`normal' Spectrum screen).
 .RE
 .PP
 .IR "Timex\ 2x " ( timex2x )
 .RS
 A non-interpolating Timex-specific filter which scales the Timex screen
 up to 2\(mu its usual size (which is therefore 4\(mu the size of a
-`normal' Spectrum screen). Available only for the GTK, Win32 and SDL
-user interfaces or when saving screenshots.
+`normal' Spectrum screen).
 .RE
 .PP
 .IR "HQ\ 2x " ( hq2x )
@@ -4358,6 +4562,10 @@ time using a crude sort of OCR based on the current character set (a
 bit like using SCREEN$). There is currently no support for graphics
 when using the serial/parallel output, though any escape codes used
 will be `printed' faithfully. (!)
+.PP
+Serial and parallel printer output is written byte-for-byte, without
+host line-ending conversion. Simulated ZX\ Printer text output uses
+native host line endings: CR/LF on Windows and LF on other platforms.
 .PP
 By the way, it's not a good idea to modify the
 .I printout.pbm
@@ -4743,10 +4951,8 @@ entry box, which are similar in nature (but definitely not identical
 to or as powerful as) to those in
 .IR gdb (1).
 In general, the debugger is case-insensitive, and numbers will be
-interpreted as decimal, unless prefixed by either
+interpreted as decimal, unless prefixed by
 .RI ` 0x '
-or
-.RI ` $ '
 when they will be interpreted as hex. Each command can be abbreviated
 to the portion not in curly braces.
 .PP
@@ -4899,6 +5105,13 @@ tape:play
 tape:stop
 .RS
 The emulated tape starts or stops playing.
+.RE
+.br
+uspeech:page
+.br
+uspeech:unpage
+.RS
+The \(mcSpeech interface is paged into or out of memory.
 .RE
 .br
 zxatasp:page
@@ -5126,6 +5339,7 @@ Other available sources are:
 .RI ` "Timex Dock" "',"
 .RI ` "Timex EXROM" "',"
 .RI ` uSource "',"
+.RI ` uSpeech "',"
 .RI ` ZXATASP '
 and
 .RI ` ZXCF "'."
@@ -5142,12 +5356,13 @@ which uses a restricted version of C's syntax; exactly the same syntax
 is used for conditional breakpoints, with `0' being false and any
 other value being true. In numeric expressions, you can use integer
 constants (all calculations are done in integers), system variables,
-debugger variables, parentheses, the standard four numeric operations
-(`+', `\-', `*' and `/'), the (non-)equality operators `==' and `!=',
-the comparison operators `>', `<', `>=' and `<=', bitwise and (`&'), or
-(`|') and exclusive or (`^') and logical and (`&&') and or (`||').
-Square brackets (`[' and `]') can be used to dereference a value; for
-example `[0x4000]' will give the value of the first byte of the screen.
+debugger variables, parentheses, the standard five numeric operations
+(`+', `\-', `*', `/' and `%'), the shift operators `<<' and `>>', the
+(non-)equality operators `==' and `!=', the comparison operators `>',
+`<', `>=' and `<=', bitwise and (`&'), or (`|') and exclusive or (`^')
+and logical and (`&&') and or (`||'). Square brackets (`[' and `]') can
+be used to dereference a value; for example `[0x4000]' will give the
+value of the first byte of the screen.
 .PP
 System variables are specified via an
 .RI ` area : detail '
@@ -5360,6 +5575,24 @@ section for more details on supported disk file formats.
 .\"
 .\"------------------------------------------------------------------
 .\"
+.SH CURRAH \(mcSPEECH
+.PP
+Currah \(mcSpeech interface is an allophone speech synthesiser.
+This interface use a SP0256-AL2 chip that has an internal ROM with
+commands to make english allophones. Fuse needs this ROM named as
+sp0256-al2.rom in your ROMs directory and its CRC-32 is b504ac15.
+.PP
+An alternative authorised ROM is distributed by Joe Zbiciak with
+CRC-32 df8de0b0. In this case, bit ordering in data bytes is reversed
+and need to be adjusted.
+.PP
+The original interface mixed its speech and the Spectrum MIC output into the
+television signal. Fuse therefore uses the TV speaker response for both when
+\(mcSpeech is enabled and \(lqAutomatic\(rq or \(lqTV speaker\(rq is selected.
+Other external sound interfaces are not routed through this response.
+.\"
+.\"------------------------------------------------------------------
+.\"
 .SH OPUS DISCOVERY EMULATION
 .PP
 By default, Fuse emulates the Opus Discovery interface with the optional 2k RAM
@@ -5432,15 +5665,14 @@ menu option.
 .SH DISCIPLE EMULATION
 .PP
 Fuse supports emulating the DISCiPLE disk and printer interface, although
-it does not currently support emulation of the Sinclair Network, or
-support emulation of a DISCiPLE attached to a 128K machine. See the
+it does not currently support emulation of the Sinclair Network. It can be
+used with 48K, 128K and grey +2 emulation, but not +2A or +3 emulation. See the
 .B "DISK FILE FORMATS"
 section for more details on supported disk file formats, which are the
 same as for +D emulation as described above. The DISCiPLE's
 printer port is emulated. (See the
 .B "PRINTER EMULATION"
-section for more details.) The DISCiPLE may only be
-used with 48K emulation at present.  To access disks, you will first
+section for more details.) To access disks, you will first
 need to load GDOS, by inserting a disk containing the DOS file (SYS) and
 entering \(lqRUN\(rq.  Once DOS is loaded, you can load to/from DISCiPLE disks
 by prefixing filenames with
@@ -5451,6 +5683,14 @@ is the number of the drive in use.  For example,
 .RI ` "LOAD d1\(dqmyfile\(dq" '
 would load the file named `myfile' from the emulated drive\ 1.
 Microdrive syntax may also be used.
+.PP
+The
+.I "DISCiPLE inhibit"
+checkbox in the Disk Peripheral Options dialog controls the physical inhibit
+switch and shows its current state. Enabling it immediately pages the DISCiPLE
+out. With inhibit disabled, automatic paging is enabled regardless of
+control-port bit 4. With the button pressed, bit 4 clear inhibits automatic
+paging and bit 4 set permits subsequent paging triggers.
 .PP
 Snapshots can be saved in a similar manner to that of the +D as described
 above, but note that GDOS on the DISCiPLE contains a bug which causes
@@ -5467,14 +5707,13 @@ been saved/restored.)
 The NMI button works slightly differently on the DISCiPLE than on the +D.
 Caps Shift must be held down whilst pressing the NMI button, and there
 is no `X' option to exit the menu.  Also, printing of screenshots requires
-GDOS to be loaded.  Depending on the UI that you're using, holding down
-Caps Shift whilst choosing the
+GDOS to be loaded. On widget UIs, choose
+.I "Machine, DISCiPLE Magic Button"
+to have Fuse hold Caps Shift while pressing the NMI button. On GTK and Win32,
+hold Shift while selecting
 .I "Machine, NMI"
-menu option may be slightly tricky, or even impossible.  For the GTK UI,
-ensure that the Shift key is held before entering on the
-.I Machine
-menu.  For the widget UI, it does not seem possible to perform this
-action.
+with the mouse. The generic NMI item remains a literal NMI and does not press
+Caps Shift automatically.
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -5581,7 +5820,8 @@ contains three dumps of the loaded disk image at different details.
 Not all image formats can store all disk images.
 You cannot save a disk image with an inappropriate format
 that loses some information (e.g. variable track length or
-sector length).
+sector length). Classic CPCEMU .dsk images cannot store unformatted tracks,
+so a newly inserted blank disk must be saved in another format, such as UDI.
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -5675,14 +5915,6 @@ or Beta disk images.
 .\"------------------------------------------------------------------
 .\"
 .SH BUGS
-Selecting a startup filter doesn't work properly with user interfaces
-other than SDL, Win32 and GTK.
-.PP
-Changing virtual consoles when using SVGAlib for joystick support
-causes Fuse to exit. If this is a problem, compile Fuse with the
-.RB ` \-\-disable\-ui\-joystick '
-option.
-.PP
 The poke finder can't search outside `normal' RAM.
 .PP
 The libao file output devices not work properly with the GTK UI.
@@ -5695,7 +5927,28 @@ error messages.
 .\"------------------------------------------------------------------
 .\"
 .SH FILES
-.I "~/.fuserc"
+.I "$XDG_CONFIG_HOME/fuse-emulator/fuserc"
+.RS
+On Unix systems this is the per-user configuration file of Fuse.
+Writing configuration always goes to the XDG location.
+.RE
+.PP
+.I "~/.config/fuse-emulator/fuserc"
+.RS
+If $XDG_CONFIG_HOME is unset, this is the location of the configuration
+file.
+.RE
+.PP
+.I "$HOME/.fuserc"
+.RS
+If neither of previous files exist, reading falls back to this file
+as it was the default location until Fuse 1.7.0.
+.RE
+.PP
+.I "%USERPROFILE%\\\\fuse.cfg"
+.RS
+On Windows system this is the per-user configuration file of Fuse.
+.RE
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -5722,7 +5975,7 @@ The comp.sys.sinclair Spectrum FAQ, at
 .SH AUTHOR
 Philip Kendall (philip\-fuse@shadowmagic.org.uk).
 .PP
-Matan Ziv-Av wrote the SVGAlib and framebuffer UIs, the glib
+Matan Ziv-Av wrote the old SVGAlib and the framebuffer UIs, the glib
 replacement code, and did some work on the OSS-specific sound code and
 the original widget UI code.
 .PP

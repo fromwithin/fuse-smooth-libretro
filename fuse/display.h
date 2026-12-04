@@ -1,5 +1,6 @@
 /* display.h: Routines for printing the Spectrum's screen
-   Copyright (c) 1999-2006 Philip Kendall
+   Copyright (c) 1999-2016 Philip Kendall
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,7 +27,7 @@
 
 #include <stddef.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 /* The width and height of the Speccy's screen */
 #define DISPLAY_WIDTH_COLS  32
@@ -40,7 +41,7 @@
 
 /* The width and height of the (emulated) border */
 #define DISPLAY_BORDER_WIDTH_COLS  4
-#define DISPLAY_BORDER_HEIGHT_COLS 6
+#define DISPLAY_BORDER_HEIGHT_COLS 3
 
 /* The width and height of the (emulated) border */
 /* Each main screen column can produce 16 pixels in hires mode */
@@ -59,6 +60,19 @@
 
 /* The aspect ratio corrected display width */
 #define DISPLAY_ASPECT_WIDTH  ( DISPLAY_SCREEN_WIDTH / 2 )
+
+/* The Spectrum's FLASH attribute toggles every 16 frames.  One complete
+   flash cycle (normal → reversed → normal) spans 32 frames. */
+#define DISPLAY_FLASH_HALF_PERIOD 16
+#define DISPLAY_FLASH_PERIOD      32
+
+/* Byte sizes of the ZX Spectrum display file areas.
+   The pixel data area holds 192 rows × 32 bytes = 6144 bytes (0x1800).
+   The attribute area holds 24 rows × 32 bytes = 768 bytes (0x300).
+   The combined display file is 6912 bytes (0x1b00). */
+#define DISPLAY_PIXEL_BYTES ( DISPLAY_HEIGHT * DISPLAY_WIDTH_COLS )
+#define DISPLAY_ATTR_BYTES  ( DISPLAY_HEIGHT_ROWS * DISPLAY_WIDTH_COLS )
+#define DISPLAY_FILE_SIZE   ( DISPLAY_PIXEL_BYTES + DISPLAY_ATTR_BYTES )
 
 extern int display_ui_initialised;
 
@@ -80,7 +94,6 @@ typedef struct display_startup_context {
 
 int display_init( int *argc, char ***argv );
 void display_register_startup( display_startup_context *context );
-void display_line(void);
 
 typedef void (*display_dirty_fn)( libspectrum_word offset );
 /* Function to use to mark as 'dirty' the pixels which have been changed by a
@@ -108,9 +121,10 @@ void display_dirty_flashing_sinclair(void);
 void display_parse_attr( libspectrum_byte attr, libspectrum_byte *ink,
 			 libspectrum_byte *paper );
 
+void display_set_flash_reversed( int reversed );
+
 void display_set_lores_border(int colour);
 void display_set_hires_border(int colour);
-int display_dirty_border(void);
 
 int display_frame(void);
 void display_refresh_main_screen(void);

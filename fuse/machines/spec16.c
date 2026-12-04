@@ -22,12 +22,12 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "machine.h"
 #include "machines.h"
@@ -37,7 +37,7 @@
 #include "settings.h"
 #include "spec48.h"
 
-static int spec16_reset( void );
+static int spec16_reset( int hard_reset, libspectrum_snap *snap );
 
 static memory_page empty_mapping[MEMORY_PAGES_IN_16K];
 static int empty_mapping_allocated = 0;
@@ -78,6 +78,7 @@ ensure_empty_mapping( void )
   for( i = 0; i < MEMORY_PAGES_IN_16K; i++ ) {
     memory_page *page = &empty_mapping[i];
     page->page = empty_chunk + i * MEMORY_PAGE_SIZE;
+    page->offset = i * MEMORY_PAGE_SIZE;
     page->writable = 0;
     page->contended = 0;
     page->source = memory_source_none;
@@ -87,12 +88,12 @@ ensure_empty_mapping( void )
 }
 
 static int
-spec16_reset( void )
+spec16_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_16, 
-                            settings_default.rom_16, 0x4000 );
+                            settings_default.rom_16, 0x4000, snap );
   if( error ) return error;
 
   ensure_empty_mapping();

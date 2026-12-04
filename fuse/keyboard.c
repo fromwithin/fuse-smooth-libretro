@@ -1,5 +1,6 @@
 /* keyboard.c: Routines for dealing with the Spectrum's keyboard
-   Copyright (c) 1999-2016 Philip Kendall
+   Copyright (c) 1999-2017 Philip Kendall
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,22 +22,28 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #ifdef HAVE_LIB_GLIB
 #include <glib.h>
 #endif				/* #ifdef HAVE_LIB_GLIB */
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "infrastructure/startup_manager.h"
+#include "input.h"
 #include "keyboard.h"
 #include "ui/ui.h"
 
 /* Bit masks for each of the eight keyboard half-rows; `AND' the selected
    ones of these to get the value to return
 */
-libspectrum_byte keyboard_return_values[8];
+libspectrum_byte keyboard_return_values[KEYBOARD_HALFROWS];
+
+/* Active-low keyboard overlays generated independently by emulator
+   subsystems. */
+static libspectrum_byte
+  keyboard_synthetic_values[KEYBOARD_SYNTHETIC_SOURCE_COUNT][KEYBOARD_HALFROWS];
 
 /* The hash used for storing the UI -> Fuse input layer key mappings */
 static GHashTable *keysyms_hash;
@@ -261,6 +268,8 @@ struct key_text_t key_text_table[] = {
 
   { KEYBOARD_JOYSTICK_FIRE, "Joystick Fire" },
 
+  { KEYBOARD_MENU, "Menu" },
+
   { KEYBOARD_NONE, NULL },		/* End marker */
 
 };
@@ -275,7 +284,11 @@ keyboard_init( void *context )
   keysyms_map_t *ptr3;
   struct key_text_t *ptr4;
 
+  int i;
+
   keyboard_release_all();
+  for( i = 0; i < KEYBOARD_SYNTHETIC_SOURCE_COUNT; i++ )
+    keyboard_synthetic_release_all( i );
 
   keyboard_data = g_hash_table_new( g_int_hash, g_int_equal );
 
@@ -319,7 +332,7 @@ keyboard_register_startup( void )
   };
   startup_manager_register( STARTUP_MANAGER_MODULE_KEYBOARD, dependencies,
                             ARRAY_SIZE( dependencies ), keyboard_init,
-                            NULL, keyboard_end );
+                            keyboard_end, NULL );
 }
 
 libspectrum_byte
@@ -327,8 +340,14 @@ keyboard_read( libspectrum_byte porth )
 {
   libspectrum_byte data = 0xff; int i;
 
-  for( i=0; i<8; i++,porth>>=1 ) {
-    if(! (porth&0x01) ) data &= keyboard_return_values[i];
+  for( i=0; i<KEYBOARD_HALFROWS; i++,porth>>=1 ) {
+    int source;
+
+    if( !( porth & 0x01 ) ) {
+      data &= keyboard_return_values[i];
+      for( source = 0; source < KEYBOARD_SYNTHETIC_SOURCE_COUNT; source++ )
+        data &= keyboard_synthetic_values[source][i];
+    }
   }
 
   return data;
@@ -359,9 +378,37 @@ int keyboard_release_all( void )
 {
   int i;
 
-  for( i=0; i<8; i++ ) keyboard_return_values[i] = 0xff;
+  for( i=0; i<KEYBOARD_HALFROWS; i++ ) keyboard_return_values[i] = 0xff;
+
+  /* The physical keys (including any held cursor keys) are all released,
+     so the shifted-arrow tracking state must be reset too.  Otherwise the
+     next cursor-key press would be treated as already held (bug #470). */
+  input_reset_shifted_arrows();
 
   return 0;
+}
+
+void
+keyboard_synthetic_press( keyboard_synthetic_source source,
+                          keyboard_key_name key )
+{
+  struct key_bit *ptr;
+
+  if( source < 0 || source >= KEYBOARD_SYNTHETIC_SOURCE_COUNT ) return;
+
+  ptr = g_hash_table_lookup( keyboard_data, &key );
+  if( ptr ) keyboard_synthetic_values[source][ptr->port] &= ~ptr->bit;
+}
+
+void
+keyboard_synthetic_release_all( keyboard_synthetic_source source )
+{
+  int i;
+
+  if( source < 0 || source >= KEYBOARD_SYNTHETIC_SOURCE_COUNT ) return;
+
+  for( i = 0; i < KEYBOARD_HALFROWS; i++ )
+    keyboard_synthetic_values[source][i] = 0xff;
 }
 
 const keyboard_spectrum_keys_t*

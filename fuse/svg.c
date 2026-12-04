@@ -1,6 +1,6 @@
 /* svg.c: Routines to capture ROM graphics statements to Scalable Vector
           Graphics files
-   Copyright (c) 2014 Stefano Bodrato
+   Copyright (c) 2014-2015 Stefano Bodrato
    Portions taken from svgwrite.c, (c) J.J. Green 2005
 
    This program is free software; you can redistribute it and/or modify
@@ -23,8 +23,7 @@
 
 */
 
-#include <config.h>
-#include <streams/file_stream.h>
+#include "config.h"
 
 #ifdef HAVE_LIB_XML2
 #include <errno.h>
@@ -146,7 +145,7 @@ svg_write_metadata( void )
   return 0;
 }
 
-void
+static void
 svg_openfile( void )
 {
   int err;
@@ -191,7 +190,7 @@ svg_openfile( void )
   }
 }
 
-void
+static void
 svg_rect( int xpos, int ypos, const char *xsize, const char *ysize,
           const char *opacity, const char *color )
 {
@@ -226,7 +225,7 @@ svg_rect( int xpos, int ypos, const char *xsize, const char *ysize,
   }
 }
 
-void
+static void
 svg_openpath( void )
 {
   int err;
@@ -264,7 +263,7 @@ svg_openpath( void )
   }
 }
 
-void
+static void
 svg_closepath( void )
 {
   if( xmlTextWriterEndElement( writer ) < 0 ) {
@@ -273,10 +272,10 @@ svg_closepath( void )
   }
 }
 
-void
+static void
 svg_closefile( void )
 {
-  RFILE *fp;
+  FILE *fp;
 
   if( svg_write_metadata() != 0 ) {
     ui_error( UI_ERROR_ERROR, "error writing the SVG metadata" );
@@ -299,11 +298,10 @@ svg_closefile( void )
   snprintf( svg_fname, strlen( svg_fnameroot ) + BUFSIZ, "%s%d.svg", 
             svg_fnameroot, svg_filecount++ );
 
-  if( ( fp = filestream_open( svg_fname, RETRO_VFS_FILE_ACCESS_WRITE,
-                    RETRO_VFS_FILE_ACCESS_HINT_NONE ) ) != NULL ) {
-    filestream_printf( fp, "%s", buffer->content );
+  if( ( fp = fopen( svg_fname, "w" ) ) != NULL ) {
+    fprintf( fp, "%s", xmlBufferContent( buffer ) );
 
-    if( filestream_close( fp ) != 0 ) {
+    if( fclose( fp ) != 0 ) {
       ui_error( UI_ERROR_ERROR, "error closing SVG file '%s': %s", svg_fname,
                 strerror( errno ) );
     }
@@ -325,7 +323,7 @@ svg_startcapture( const char *name, svg_capture_type mode )
     if( name == NULL || *name == '\0' )
       name = "fuse";
 
-    svg_fnameroot = libspectrum_new( char, strlen ( name ) );
+    svg_fnameroot = libspectrum_new( char, strlen( name ) + 1 );
     strcpy( svg_fnameroot, name );
     svg_filecount = 0;
 
@@ -351,7 +349,7 @@ svg_stopcapture( void )
   }
 }
 
-void
+static void
 svg_capture_draw( void )
 {
   char path_element[ BUFSZ ];
@@ -428,7 +426,7 @@ svg_capture_draw( void )
   return;
 }
 
-void
+static void
 svg_byte( int xpos, int ypos, int udg_byte, char *color )
 {
   int i;
@@ -464,7 +462,7 @@ svg_byte( int xpos, int ypos, int udg_byte, char *color )
   }
 }
 
-void
+static void
 svg_capture_char( void )
 {
   char path_element[ BUFSZ ];
@@ -595,7 +593,7 @@ svg_capture_char( void )
   return;
 }
 
-void
+static void
 svg_capture_cls( void )
 {
   if( svg_flag ) {
@@ -616,7 +614,7 @@ svg_capture_cls( void )
   return;
 }
 
-void
+static void
 svg_capture_scroll( void )
 {
   char svgcolor[ BUFSZ ];

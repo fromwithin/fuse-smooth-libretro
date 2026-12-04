@@ -1,5 +1,5 @@
 /* utils.h: some useful helper functions
-   Copyright (c) 1999-2012 Philip Kendall
+   Copyright (c) 1999-2018 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,19 +24,22 @@
 #ifndef FUSE_UTILS_H
 #define FUSE_UTILS_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 
-typedef struct utils_file {
+typedef libspectrum_file utils_file;
 
-  unsigned char *buffer;
-  size_t length;
-
-} utils_file;
+void utils_file_init( utils_file *file, const char *filename );
+void utils_file_move( utils_file *destination, utils_file *source );
+int utils_file_read( utils_file *file );
+int utils_file_identify( utils_file *file );
+void utils_file_free( utils_file *file );
 
 int utils_open_file( const char *filename, int autoload,
 		     libspectrum_id_t *type );
+int utils_open_loaded_file( utils_file *file, int autoload,
+                            libspectrum_id_t *type );
 int utils_open_snap( void );
 int utils_read_auxiliary_file( const char *filename, utils_file *file,
                                utils_aux_type type );
@@ -51,6 +54,7 @@ int utils_write_file( const char *filename, const unsigned char *buffer,
 int utils_find_file_path( const char *filename, char *path,
                           utils_aux_type type );
 
+int utils_read_screen( const char *filename, utils_file *screen );
 
 char* utils_safe_strdup( const char *src );
 

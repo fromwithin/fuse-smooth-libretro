@@ -1,5 +1,5 @@
 /* plusd.c: Routines for handling the +D interface
-   Copyright (c) 1999-2016 Stuart Brady, Fredrick Meunier, Philip Kendall,
+   Copyright (c) 1999-2021 Stuart Brady, Fredrick Meunier, Philip Kendall,
    Dmitry Sanarin, Darren Salt, 2014 Gergely Szasz
 
    This program is free software; you can redistribute it and/or modify
@@ -24,9 +24,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include <string.h>
 
@@ -40,7 +40,7 @@
 #include "settings.h"
 #include "ui/ui.h"
 #include "ui/uimedia.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "utils.h"
 #include "wd_fdc.h"
 #include "options.h"	/* needed for get combo options */
@@ -70,6 +70,7 @@ static void plusd_reset( int hard_reset );
 static void plusd_memory_map( void );
 static void plusd_enabled_snapshot( libspectrum_snap *snap );
 static void plusd_from_snapshot( libspectrum_snap *snap );
+static void plusd_snapshot_roms( libspectrum_snap *snap );
 static void plusd_to_snapshot( libspectrum_snap *snap );
 static void plusd_activate( void );
 
@@ -96,6 +97,7 @@ static module_info_t plusd_module_info = {
   /* .snapshot_enabled = */ plusd_enabled_snapshot,
   /* .snapshot_from = */ plusd_from_snapshot,
   /* .snapshot_to = */ plusd_to_snapshot,
+  /* .snapshot_roms = */ plusd_snapshot_roms,
 
 };
 
@@ -132,22 +134,25 @@ plusd_memory_map( void )
   memory_map_romcs_8k( 0x2000, plusd_memory_map_romcs_ram );
 }
 
+/* The +D PAL only decodes address lines A1-A6 for I/O requests; A0 and
+   A7-A15 are ignored. See Alan Pearson, "The MGT Disciple and Plus D PALS,
+   finally unveiled V2" (March 2024), based on the alice.dpl fuse map. */
 static const periph_port_t plusd_ports[] = {
-  /* ---- ---- 1110 0011 */
-  { 0x00ff, 0x00e3, plusd_sr_read, plusd_cr_write },
-  /* ---- ---- 1110 1011 */
-  { 0x00ff, 0x00eb, plusd_tr_read, plusd_tr_write },
-  /* ---- ---- 1111 0011 */
-  { 0x00ff, 0x00f3, plusd_sec_read, plusd_sec_write },
-  /* ---- ---- 1111 1011 */
-  { 0x00ff, 0x00fb, plusd_dr_read, plusd_dr_write },
+  /* ---- ---- -11- --1- */
+  { 0x007e, 0x0062, plusd_sr_read, plusd_cr_write },
+  /* ---- ---- -11- 1-1- */
+  { 0x007e, 0x006a, plusd_tr_read, plusd_tr_write },
+  /* ---- ---- -111 --1- */
+  { 0x007e, 0x0072, plusd_sec_read, plusd_sec_write },
+  /* ---- ---- -111 1-1- */
+  { 0x007e, 0x007a, plusd_dr_read, plusd_dr_write },
 
-  /* ---- ---- 1110 1111 */
-  { 0x00ff, 0x00ef, NULL, plusd_cn_write },
-  /* ---- ---- 1110 0111 */
-  { 0x00ff, 0x00e7, plusd_patch_read, plusd_patch_write },
-  /* 0000 0000 1111 0111 */
-  { 0x00ff, 0x00f7, plusd_printer_read, plusd_printer_write },
+  /* ---- ---- -11- 111- */
+  { 0x007e, 0x006e, NULL, plusd_cn_write },
+  /* ---- ---- -11- -11- */
+  { 0x007e, 0x0066, plusd_patch_read, plusd_patch_write },
+  /* ---- ---- -111 -11- */
+  { 0x007e, 0x0076, plusd_printer_read, plusd_printer_write },
 
   { 0, 0, NULL, NULL }
 };
@@ -412,17 +417,23 @@ plusd_enabled_snapshot( libspectrum_snap *snap )
 }
 
 static void
-plusd_from_snapshot( libspectrum_snap *snap )
+plusd_snapshot_roms( libspectrum_snap *snap )
 {
   if( !libspectrum_snap_plusd_active( snap ) ) return;
 
   if( libspectrum_snap_plusd_custom_rom( snap ) &&
       libspectrum_snap_plusd_rom( snap, 0 ) &&
-      machine_load_rom_bank_from_buffer(
+      machine_load_rom_bank_from_snapshot(
                              plusd_memory_map_romcs_rom, 0,
                              libspectrum_snap_plusd_rom( snap, 0 ),
                              ROM_SIZE, 1 ) )
     return;
+}
+
+static void
+plusd_from_snapshot( libspectrum_snap *snap )
+{
+  if( !libspectrum_snap_plusd_active( snap ) ) return;
 
   if( libspectrum_snap_plusd_ram( snap, 0 ) ) {
     memcpy( plusd_ram,
@@ -498,7 +509,10 @@ plusd_activate( void )
 int
 plusd_unittest( void )
 {
+  libspectrum_snap *snap;
+  libspectrum_byte *rom;
   int r = 0;
+  int was_active = periph_is_active( PERIPH_TYPE_PLUSD );
 
   plusd_page();
 
@@ -509,6 +523,42 @@ plusd_unittest( void )
   r += unittests_assert_16k_ram_page( 0xc000, 0 );
 
   plusd_unpage();
+
+  if( !was_active ) periph_activate_type( PERIPH_TYPE_PLUSD, 1 );
+
+  readport_internal( 0x00e6 );
+  r += unittests_assert_8k_page( 0x0000, plusd_memory_source_rom, 0 );
+  r += unittests_assert_8k_page( 0x2000, plusd_memory_source_ram, 0 );
+
+  writeport_internal( 0x8067, 0 );
+  r += unittests_paging_test_48( 2 );
+
+  if( !was_active ) periph_activate_type( PERIPH_TYPE_PLUSD, 0 );
+
+  snap = libspectrum_snap_alloc();
+  if( !snap ) {
+    fprintf( stderr, "Couldn't allocate +D unit test snapshot\n" );
+    return r + 1;
+  }
+
+  rom = libspectrum_new( libspectrum_byte, ROM_SIZE );
+  memset( rom, 0xa5, ROM_SIZE );
+  libspectrum_snap_set_plusd_active( snap, 1 );
+  libspectrum_snap_set_plusd_custom_rom( snap, 1 );
+  libspectrum_snap_set_plusd_rom( snap, 0, rom );
+  plusd_snapshot_roms( snap );
+  plusd_from_snapshot( snap );
+
+  if( machine_reset( 0 ) ||
+      plusd_memory_map_romcs_rom[ 0 ].page[ 0 ] != 0xa5 ) {
+    fprintf( stderr, "+D snapshot ROM was not preserved by soft reset\n" );
+    r++;
+  }
+
+  if( libspectrum_snap_free( snap ) ) {
+    fprintf( stderr, "Couldn't free +D unit test snapshot\n" );
+    r++;
+  }
 
   r += unittests_paging_test_48( 2 );
 

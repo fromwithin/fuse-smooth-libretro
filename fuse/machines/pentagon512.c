@@ -4,7 +4,7 @@
                   exchange snapshots with emulators that do not support this
                   model but do support the older style Pentagon (SPIN,
                   Spectaculator, xzx-pro etc. etc.)..
-   Copyright (c) 1999-2011 Philip Kendall and Fredrick Meunier
+   Copyright (c) 1999-2021 Philip Kendall and Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,9 +26,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "machine.h"
@@ -42,7 +42,7 @@
 #include "spec128.h"
 #include "spec48.h"
 
-static int pentagon_reset( void );
+static int pentagon_reset( int hard_reset, libspectrum_snap *snap );
 static int pentagon_memory_map( void );
 
 int 
@@ -69,18 +69,18 @@ pentagon512_init( fuse_machine_info *machine )
 }
 
 static int
-pentagon_reset(void)
+pentagon_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_pentagon512_0,
-                            settings_default.rom_pentagon512_0, 0x4000 );
+                            settings_default.rom_pentagon512_0, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 1, settings_current.rom_pentagon512_1,
-                            settings_default.rom_pentagon512_1, 0x4000 );
+                            settings_default.rom_pentagon512_1, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 2, settings_current.rom_pentagon512_3,
-                            settings_default.rom_pentagon512_3, 0x4000 );
+                            settings_default.rom_pentagon512_3, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom_bank( beta_memory_map_romcs, 0,
                                  settings_current.rom_pentagon512_2,

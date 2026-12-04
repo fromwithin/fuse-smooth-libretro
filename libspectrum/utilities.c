@@ -1,5 +1,5 @@
 /* utilities.c: miscellaneous utility routines
-   Copyright (c) 2011 Philip Kendall
+   Copyright (c) 2011,2021 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -32,6 +32,52 @@
 #define TZX_HZ 3500000
 
 static const libspectrum_dword tstates_per_ms = TZX_HZ / 1000;
+
+static const char *spectrum_tokens[] = {
+  "SPECTRUM",
+  "PLAY",      "RND",       "INKEY$",    "PI",
+  "FN",        "POINT",     "SCREEN$",   "ATTR",
+  "AT",        "TAB",       "VAL$",      "CODE",
+  "VAL",       "LEN",       "SIN",       "COS",
+  "TAN",       "ASN",       "ACS",       "ATN",
+  "LN",        "EXP",       "INT",       "SQR",
+  "SGN",       "ABS",       "PEEK",      "IN",
+  "USR",       "STR$",      "CHR$",      "NOT",
+  "BIN",       "OR",        "AND",       "<=",
+  ">=",        "<>",        "LINE",      "THEN",
+  "TO",        "STEP",      "DEF FN",    "CAT",
+  "FORMAT",    "MOVE",      "ERASE",     "OPEN #",
+  "CLOSE #",   "MERGE",     "VERIFY",    "BEEP",
+  "CIRCLE",    "INK",       "PAPER",     "FLASH",
+  "BRIGHT",    "INVERSE",   "OVER",      "OUT",
+  "LPRINT",    "LLIST",     "STOP",      "READ",
+  "DATA",      "RESTORE",   "NEW",       "BORDER",
+  "CONTINUE",  "DIM",       "REM",       "FOR",
+  "GO TO",     "GO SUB",    "INPUT",     "LOAD",
+  "LIST",      "LET",       "PAUSE",     "NEXT",
+  "POKE",      "PRINT",     "PLOT",      "RUN",
+  "SAVE",      "RANDOMIZE", "IF",        "CLS",
+  "DRAW",      "CLEAR",     "RETURN",    "COPY"
+};
+
+static const char *graphics_tokens[] = {
+  " ", "▝", "▘", "▀", "▗", "▐", "▚", "▜",
+  "▖", "▞", "▌", "▛", "▄", "▟", "▙", "█"
+};
+
+static libspectrum_error
+append_bytes( char **ptr, size_t *remaining, const char *text )
+{
+  size_t length = strlen( text );
+
+  if( length >= *remaining ) return LIBSPECTRUM_ERROR_INVALID;
+
+  memcpy( *ptr, text, length );
+  *ptr += length;
+  *remaining -= length;
+
+  return LIBSPECTRUM_ERROR_NONE;
+}
 
 libspectrum_dword 
 libspectrum_ms_to_tstates( libspectrum_dword ms )
@@ -69,6 +115,74 @@ libspectrum_bits_to_bytes( size_t bits )
   return ( bits + LIBSPECTRUM_BITS_IN_BYTE - 1 ) / LIBSPECTRUM_BITS_IN_BYTE;
 }
 
+libspectrum_error
+libspectrum_zx_string_to_utf8( char *buffer, size_t length,
+                               const libspectrum_byte *src, size_t src_length )
+{
+  char *ptr;
+  const char *text;
+  size_t end, i, remaining;
+  libspectrum_byte b;
+  char udg[3] = "\\a";
+  char ascii[2] = " ";
+
+  if( !buffer || !length || !src ) return LIBSPECTRUM_ERROR_INVALID;
+
+  buffer[0] = '\0';
+  ptr = buffer;
+  remaining = length;
+
+  end = src_length;
+  while( end > 0 && src[ end - 1 ] == ' ' ) end--;
+
+  for( i = 0; i < end; i++ ) {
+    b = src[ i ];
+
+    switch( b ) {
+    case '\\':
+      text = "\\\\";
+      break;
+
+    case '^':
+      text = "↑";
+      break;
+
+    case '`':
+      text = "£";
+      break;
+
+    case 127:
+      text = "©";
+      break;
+
+    default:
+      if( b >= 32 && b < 127 ) {
+        ascii[0] = b;
+        text = ascii;
+      } else if( b >= 128 && b <= 143 ) {
+        text = graphics_tokens[ b - 128 ];
+      } else if( b >= 144 && b <= 162 ) {
+        udg[1] = 'a' + b - 144;
+        text = udg;
+      } else if( b >= 163 ) {
+        text = spectrum_tokens[ b - 163 ];
+      } else {
+        text = "?";
+      }
+      break;
+    }
+
+    if( append_bytes( &ptr, &remaining, text ) ) {
+      *ptr = '\0';
+      return LIBSPECTRUM_ERROR_INVALID;
+    }
+  }
+
+  *ptr = '\0';
+
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
 char*
 libspectrum_safe_strdup( const char *src )
 {
@@ -82,42 +196,4 @@ libspectrum_safe_strdup( const char *src )
   }
 
   return dest;
-}
-
-/* Parse up to `count` dot-separated decimal components from `string` into
-   `parts`, returning how many were found. Replaces sscanf( s, "%d.%d.%d" )
-   and friends: the scanf family drags the whole formatted-input machinery
-   into statically linked builds (measured at ~130K on glibc, and the
-   embedded libretro targets are exactly the ones that link statically), and
-   it is locale-sensitive where this is not. Components are unsigned; a
-   missing or non-numeric component stops the scan. */
-size_t
-libspectrum_parse_dotted_version( const char *string, int *parts,
-                                  size_t count )
-{
-  size_t found = 0;
-  const char *ptr = string;
-
-  if( !string || !parts ) return 0;
-
-  while( found < count ) {
-
-    int value = 0;
-    int digits = 0;
-
-    while( *ptr >= '0' && *ptr <= '9' ) {
-      /* Saturate rather than overflow on an absurdly long component */
-      if( value < 100000 ) value = value * 10 + ( *ptr - '0' );
-      ptr++; digits++;
-    }
-
-    if( !digits ) break;
-
-    parts[ found++ ] = value;
-
-    if( *ptr != '.' ) break;
-    ptr++;
-  }
-
-  return found;
 }

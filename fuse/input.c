@@ -1,5 +1,5 @@
 /* input.c: generalised input events layer for Fuse
-   Copyright (c) 2004 Philip Kendall
+   Copyright (c) 2004-2016 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "fuse.h"
 #include "input.h"
@@ -67,10 +67,38 @@ use_shifted_arrow_keys( input_key keysym )
              keysym == INPUT_KEY_Left || keysym == INPUT_KEY_Right ) );
 }
 
+/* Track which shifted-arrow keys are currently held, so that Caps Shift
+   is only released when the last one goes up.  With the previous code,
+   holding two cursor keys and releasing one dropped Caps Shift while the
+   other cursor key was still held, leaving the remaining key producing a
+   digit instead of cursor movement (bug #470).  A bitmask (rather than a
+   count) also keeps repeated keypress events (GTK key repeat) idempotent. */
+static int shifted_arrow_keys_held = 0;
+
+/* One bit per cursor key: Up=1, Down=2, Left=4, Right=8 */
+static int
+shifted_arrow_bit( input_key keysym )
+{
+  switch( keysym ) {
+  case INPUT_KEY_Up:    return 0x01;
+  case INPUT_KEY_Down:  return 0x02;
+  case INPUT_KEY_Left:  return 0x04;
+  case INPUT_KEY_Right: return 0x08;
+  default: return 0;
+  }
+}
+
+void
+input_reset_shifted_arrows( void )
+{
+  shifted_arrow_keys_held = 0;
+}
+
 static void
 send_keyboard_press( input_key keysym )
 {
   const keyboard_spectrum_keys_t *ptr;
+  int bit;
 
   ptr = keyboard_get_spectrum_keys( keysym );
 
@@ -79,7 +107,9 @@ send_keyboard_press( input_key keysym )
     keyboard_press( ptr->key2 );
   }
 
-  if( use_shifted_arrow_keys( keysym ) ) {
+  bit = use_shifted_arrow_keys( keysym ) ? shifted_arrow_bit( keysym ) : 0;
+  if( bit && !( shifted_arrow_keys_held & bit ) ) {
+    shifted_arrow_keys_held |= bit;
     keyboard_press( KEYBOARD_Caps );
   }
 }
@@ -88,6 +118,7 @@ static void
 send_keyboard_release( input_key keysym )
 {
   const keyboard_spectrum_keys_t *ptr;
+  int bit;
 
   ptr = keyboard_get_spectrum_keys( keysym );
 
@@ -96,8 +127,10 @@ send_keyboard_release( input_key keysym )
     keyboard_release( ptr->key2 );
   }
 
-  if( use_shifted_arrow_keys( keysym ) ) {
-    keyboard_release( KEYBOARD_Caps );
+  bit = use_shifted_arrow_keys( keysym ) ? shifted_arrow_bit( keysym ) : 0;
+  if( bit && ( shifted_arrow_keys_held & bit ) ) {
+    shifted_arrow_keys_held &= ~bit;
+    if( shifted_arrow_keys_held == 0 ) keyboard_release( KEYBOARD_Caps );
   }
 }
 
@@ -236,6 +269,11 @@ keypress( const input_event_key_t *event )
 {
   int swallow;
 
+  if( ui_widget_level >= 0 ) {
+    ui_widget_keyhandler( event->native_key );
+    return 0;
+  }
+
   /* Escape => ask UI to end mouse grab, return if grab ended */
   if( event->native_key == INPUT_KEY_Escape && ui_mouse_grabbed ) {
     ui_mouse_grabbed = ui_mouse_release( 0 );
@@ -354,11 +392,34 @@ get_fire_button_key( int which, input_key button )
   fuse_abort();
 }
 
+/* A fire button mapped to the menu key opens the main menu on widget UIs,
+   except on the Wii where the home button already opens the menu; on UIs
+   without a widget menu, and on the Wii, the menu key falls back to a plain
+   joystick fire button to preserve the previous behaviour */
+static void
+do_menu_key( int which, int press )
+{
+#ifdef USE_WIDGET
+#ifndef GEKKO /* Home button opens the menu on Wii */
+  if( press ) ui_popup_menu( INPUT_KEY_F1 );
+  return;
+#endif  /* #ifndef GEKKO */
+#endif				/* #ifdef USE_WIDGET */
+
+  joystick_press( which, JOYSTICK_BUTTON_FIRE, press );
+}
+
 static int
 do_joystick( const input_event_joystick_t *joystick_event, int press )
 {
   int which;
 
+#ifdef USE_WIDGET
+  if( ui_widget_level >= 0 ) {
+    if( press ) ui_widget_keyhandler( joystick_event->button );
+    return 0;
+  }
+#endif				/* #ifdef USE_WIDGET */
 
   which = joystick_event->which;
 
@@ -388,6 +449,8 @@ do_joystick( const input_event_joystick_t *joystick_event, int press )
 
     if( key == KEYBOARD_JOYSTICK_FIRE ) {
       joystick_press( which, JOYSTICK_BUTTON_FIRE, press );
+    } else if( key == KEYBOARD_MENU ) {
+      do_menu_key( which, press );
     } else {
       if( press ) {
 	keyboard_press( key );

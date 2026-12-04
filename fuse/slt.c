@@ -1,7 +1,7 @@
 /* slt.c: SLT data handling routines
    Copyright (c) 2004-2016 Philip Kendall
    Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2015 Fredrick Meunier
+   Copyright (c) 2015-2021 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -23,13 +23,14 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "infrastructure/startup_manager.h"
+#include "display.h"
 #include "module.h"
 #include "settings.h"
 #include "slt.h"
@@ -45,12 +46,13 @@ static libspectrum_byte *slt_screen;	/* The screenshot from the .slt file */
 static int slt_screen_level;		/* The level of the screenshot.
 					   Not used for anything AFAIK */
 
+static void slt_reset( int hard_reset GCC_UNUSED );
 static void slt_from_snapshot( libspectrum_snap *snap );
 static void slt_to_snapshot( libspectrum_snap *snap );
 
 static module_info_t slt_module_info = {
 
-  NULL,
+  slt_reset,
   NULL,
   NULL,
   slt_from_snapshot,
@@ -95,6 +97,19 @@ slt_trap( libspectrum_word address, libspectrum_byte level )
 }
 
 static void
+slt_reset( int hard_reset GCC_UNUSED )
+{
+  size_t i;
+
+  for( i = 0; i < 256; i++ ) {
+    slt[i] = NULL;
+    slt_length[i] = 0;
+  }
+  slt_screen = NULL;
+  slt_screen_level = 0;
+}
+
+static void
 slt_from_snapshot( libspectrum_snap *snap )
 {
   size_t i;
@@ -115,9 +130,9 @@ slt_from_snapshot( libspectrum_snap *snap )
 
   if( libspectrum_snap_slt_screen( snap ) ) {
 
-    slt_screen = memory_pool_allocate( 6912 * sizeof( libspectrum_byte ) );
+    slt_screen = memory_pool_allocate( DISPLAY_FILE_SIZE );
 
-    memcpy( slt_screen, libspectrum_snap_slt_screen( snap ), 6912 );
+    memcpy( slt_screen, libspectrum_snap_slt_screen( snap ), DISPLAY_FILE_SIZE );
     slt_screen_level = libspectrum_snap_slt_screen_level( snap );
   }
 }
@@ -143,9 +158,9 @@ slt_to_snapshot( libspectrum_snap *snap )
 
   if( slt_screen ) {
  
-    buffer = libspectrum_new( libspectrum_byte, 6912 );
+    buffer = libspectrum_new( libspectrum_byte, DISPLAY_FILE_SIZE );
 
-    memcpy( buffer, slt_screen, 6912 );
+    memcpy( buffer, slt_screen, DISPLAY_FILE_SIZE );
     libspectrum_snap_set_slt_screen( snap, buffer );
     libspectrum_snap_set_slt_screen_level( snap, slt_screen_level );
   }

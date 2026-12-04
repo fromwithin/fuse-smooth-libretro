@@ -1,7 +1,7 @@
 .\" -*- nroff -*-
 .\"
 .\" libspectrum.3: libspectrum summary
-.\" Copyright (c) 2004-2021 Philip Kendall
+.\" Copyright (c) 2004-2026 Philip Kendall
 .\"
 .\" This program is free software; you can redistribute it and/or modify
 .\" it under the terms of the GNU General Public License as published by
@@ -22,12 +22,66 @@
 .\" E-mail: philip-fuse@shadowmagic.org.uk
 .\"
 .\"
-.TH libspectrum 3 "27th February, 2021" "Version 1.5.0" "Emulators"
+.TH libspectrum 3 "25th October, 2026" "Version 1.8.0" "Emulators"
 .\"
 .\"------------------------------------------------------------------
 .\"
 .SH NAME
 libspectrum \(em Sinclair ZX Spectrum support library
+.\"
+.\"------------------------------------------------------------------
+.\"
+.SH SYNOPSIS
+.B #include <libspectrum.h>
+.PP
+.BI "libspectrum_error libspectrum_init( void );"
+.br
+.BI "void libspectrum_end( void );"
+.br
+.BI "libspectrum_error libspectrum_identify_file( libspectrum_id_t *type, const char *filename, const unsigned char *buffer, size_t length );"
+.br
+.BI "libspectrum_error libspectrum_snap_read( libspectrum_snap *snap, const libspectrum_byte *buffer, size_t length, libspectrum_id_t type, const char *filename );"
+.br
+.BI "libspectrum_error libspectrum_tape_read( libspectrum_tape *tape, const libspectrum_byte *buffer, size_t length, libspectrum_id_t type, const char *filename );"
+.br
+.BI "libspectrum_error libspectrum_rzx_read( libspectrum_rzx *rzx, const libspectrum_byte *buffer, size_t length );"
+.br
+.BI "const libspectrum_creator *libspectrum_rzx_creator( const libspectrum_rzx *rzx );"
+.PP
+Additional public helper APIs are documented in
+.RI ` libspectrum.txt ',
+including the zlib helpers
+.BR libspectrum_zlib_inflate ()
+and
+.BR libspectrum_zlib_compress (),
+the allocation helper macros
+.BR libspectrum_new ,
+.BR libspectrum_new0
+and
+.BR libspectrum_renew ,
+the growable buffer API
+.BR libspectrum_buffer_alloc ()
+through
+.BR libspectrum_buffer_append (),
+the loaded-file API
+.BR libspectrum_file_init (),
+.BR libspectrum_file_open (),
+.BR libspectrum_file_read_data ()
+and
+.BR libspectrum_file_take_data (),
+RZX metadata inspection helpers such as
+.BR libspectrum_rzx_creator (),
+.BR libspectrum_rzx_get_keyid ()
+and
+.BR libspectrum_rzx_get_signature (),
+and state/query helpers such as
+.BR libspectrum_tape_state (),
+the opaque tape cursor API from
+.BR libspectrum_tape_cursor_capture ()
+through
+.BR libspectrum_tape_cursor_position (),
+and
+.BR libspectrum_ide_dirty ().
 .\"
 .\"------------------------------------------------------------------
 .\"
@@ -45,8 +99,10 @@ are:
 Snapshots: .z80, .szx, .sna (all read/write), .zxs, .sp., .snp and +D
 snapshots (read only).
 .IP \(bu 2
-Tape images: .tzx, .tap, .spc, .sta, .ltp (read/write) and .pzx, Warajevo .tap,
-Z80Em and CSW version 1 (read only).
+Tape images: .tzx, .tap, .spc, .sta, .ltp and .pzx (read/write); CSW v1/v2
+(read) and v2 (write); Warajevo .tap and Z80Em (read only).
+PZX writing supports native blocks and ROM/turbo/pure-data conversion;
+unsupported blocks are rejected.
 .IP \(bu 2
 Input recordings: .rzx (read/write).
 .IP \(bu 2
@@ -64,7 +120,9 @@ Additionally, any files compressed with
 .IR gzip "(3)"
 or
 .IR zip "(3)"
-can be read and will be transparently decompressed.
+can be read and will be transparently decompressed. Expanded wrapper files
+are limited to 64 MiB; input which exceeds this limit is rejected with
+.BR LIBSPECTRUM_ERROR_LIMIT .
 .PP
 Full documentation for
 .I libspectrum

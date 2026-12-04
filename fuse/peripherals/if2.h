@@ -1,5 +1,5 @@
 /* if2.h: Interface 2 cartridge handling routines
-   Copyright (c) 2004-2016 Fredrick Meunier, Philip Kendall
+   Copyright (c) 2004-2021 Fredrick Meunier, Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,13 +26,16 @@
 #ifndef FUSE_IF2_H
 #define FUSE_IF2_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 /* IF2 cart inserted? */
 extern int if2_active;
 
+struct libspectrum_file;
+
 void if2_register_startup( void );
 int if2_insert( const char *filename );
+int if2_insert_loaded( const struct libspectrum_file *file );
 void if2_eject( void );
 
 int if2_unittest( void );

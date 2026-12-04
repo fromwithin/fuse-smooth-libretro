@@ -1,5 +1,6 @@
 /* ttx2000s.c: Routines for handling the TTX2000S teletext adapter
    Copyright (c) 2018 Alistair Cree
+   Copyright (c) 2024 ZXGuesser
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -17,9 +18,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "debugger/debugger.h"
@@ -29,7 +30,7 @@
 #include "module.h"
 #include "periph.h"
 #include "settings.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "ttx2000s.h"
 #include "ui/ui.h"
 #include "z80/z80.h"
@@ -38,9 +39,12 @@
 int ttx2000s_paged = 0;
 
 #ifdef BUILD_TTX2000S
+#define TTX2000S_RAM_SIZE 2048
+
 static memory_page ttx2000s_memory_map_romcs_rom[ MEMORY_PAGES_IN_8K ];
 static memory_page ttx2000s_memory_map_romcs_ram[ MEMORY_PAGES_IN_8K ];
-static libspectrum_byte ttx2000s_ram[2048];
+static libspectrum_byte *ttx2000s_ram;
+static int ttx2000s_ram_allocated;
 /* FIXME: our pages are really 1k but the minimum is currently 2k 
    this is fixed as far as the z80 is concerned by masking off the address
    in ttx2000s_sram_read and ttx2000s_sram_write, but the debugger etc. will
@@ -61,6 +65,7 @@ static void ttx2000s_write( libspectrum_word port, libspectrum_byte val );
 static void ttx2000s_change_channel( int channel );
 static void ttx2000s_reset( int hard_reset );
 static void ttx2000s_memory_map( void );
+static void ttx2000s_activate( void );
 
 static int field_event;
 static void ttx2000s_field_event( libspectrum_dword last_tstates, int event,
@@ -115,7 +120,7 @@ static const periph_t ttx2000s_periph = {
   /* .option = */ &settings_current.ttx2000s,
   /* .ports = */ ttx2000s_ports,
   /* .hard_reset = */ 1,
-  /* .activate = */ NULL,
+  /* .activate = */ ttx2000s_activate,
 };
 
 static int
@@ -214,6 +219,15 @@ ttx2000s_reset( int hard_reset GCC_UNUSED )
   ttx2000s_paged = 1;
   machine_current->memory_map();
   machine_current->ram.romcs = 1;
+}
+
+static void
+ttx2000s_activate( void )
+{
+  if( !ttx2000s_ram_allocated ) {
+    ttx2000s_ram = memory_pool_allocate_persistent( TTX2000S_RAM_SIZE, 1 );
+    ttx2000s_ram_allocated = 1;
+  }
 }
 
 static void
@@ -348,43 +362,79 @@ ttx2000s_field_event( libspectrum_dword last_tstates GCC_UNUSED, int event,
 {
   int bytes_read;
   int i;
-  libspectrum_byte ttx2000s_socket_buffer[672];
+  libspectrum_byte ttx2000s_socket_buffer[672*25]; /* space for 25 fields */
 
   /* do stuff */
   if( teletext_socket != compat_socket_invalid && ttx2000s_connected ) {
-    bytes_read =
-      recv( teletext_socket, (char *)ttx2000s_socket_buffer, 672, 0 );
-    /* packet server sends 16 lines of 42 bytes, unused lines are padded with 0x00 */
-    if( bytes_read == 672 ) {
-      /* 11 line syncs occur before the first teletext line */
-      ttx2000s_line_counter = ( ttx2000s_line_counter + 11 ) & 0xF;
-      i = 0;
-      while( 1 )
-      {
-        if( ttx2000s_socket_buffer[i * 42] != 0 ) /* packet isn't blank */
-          ttx2000s_ram[ ttx2000s_line_counter << 6 ] = 0x27; /* framing code */
-        memcpy( ttx2000s_ram + (ttx2000s_line_counter << 6) + 1,
-                  ttx2000s_socket_buffer + (i * 42), 42 );
-        i++;
-        if( ++ttx2000s_line_counter > 15 )
-          break; /* ignore packets once line counter overflows */
-      }
-      
-      /* only generate NMI when ROM is paged in and there is signal */
-      if( ttx2000s_paged )
-        event_add( 0, z80_nmi_event );    /* pull /NMI */
-    } else if( bytes_read == -1 ) {
-      errno = compat_socket_get_error();
-      if( errno == COMPAT_ECONNREFUSED ) {
-        /* the connection was refused */
-        ttx2000s_connected = 0;
-      } else if( errno == COMPAT_ENOTCONN || errno == COMPAT_EWOULDBLOCK ) {
-        /* just ignore if the socket is not connected or recv would block */
-      } else {
-        /* TODO: what should we do when there's an unexpected error */
+    u_long n;
+    /* try to determine the amount of data available in socket read buffer */
+    if( compat_socket_get_fionread( teletext_socket, &n ) == -1) {
+      ui_error( UI_ERROR_ERROR,
+                "ttx2000s: FIONREAD failed with errno %d: %s\n", errno,
+                compat_socket_get_strerror() );
+    } else if ( n > (672 * 50) ) {
+      /* over 50 fields of data are queued on the socket. Discard 25 fields */
+      bytes_read =
+        recv( teletext_socket, (char *)ttx2000s_socket_buffer, 672*25, 0 );
+      if( bytes_read != 672*25 ) {
+        /* something failed and is probably a fatal issue */
         ui_error( UI_ERROR_ERROR,
-                  "ttx2000s: recv returned unexpected errno %d: %s\n", errno,
-                  compat_socket_get_strerror() );
+                    "ttx2000s: recv returned unexpected errno %d: %s\n", errno,
+                    compat_socket_get_strerror() );
+        if( compat_socket_close( teletext_socket ) ) {
+          ui_error( UI_ERROR_ERROR,
+                    "ttx2000s: close returned unexpected errno %d: %s\n",
+                    compat_socket_get_error(), compat_socket_get_strerror() );
+        }
+        ttx2000s_connected = 0; /* the connection has failed */
+      }
+    } else if ( n > 675 ) {
+      /* a complete field is immediately available to read */
+      bytes_read =
+        recv( teletext_socket, (char *)ttx2000s_socket_buffer, 672, 0 );
+      /* read a complete field (16 lines of 42 bytes) */
+      if( bytes_read == 672 ) {
+        /* 11 line syncs occur before the first teletext line */
+        ttx2000s_line_counter = ( ttx2000s_line_counter + 11 ) & 0xF;
+        i = 0;
+        while( 1 )
+        {
+          if( ttx2000s_socket_buffer[i * 42] != 0 ) /* packet isn't blank */
+            ttx2000s_ram[ ttx2000s_line_counter << 6 ] = 0x27; /* framing 
+code */
+          memcpy( ttx2000s_ram + (ttx2000s_line_counter << 6) + 1,
+                    ttx2000s_socket_buffer + (i * 42), 42 );
+          i++;
+          if( ++ttx2000s_line_counter > 15 )
+            break; /* ignore packets once line counter overflows */
+        }
+        
+        /* only generate NMI when ROM is paged in and there is signal */
+        if( ttx2000s_paged )
+          event_add( 0, z80_nmi_event );    /* pull /NMI */
+      } else if( bytes_read == -1 ) {
+        errno = compat_socket_get_error();
+        if( errno == COMPAT_ECONNREFUSED ) {
+          /* the connection was refused */
+          ttx2000s_connected = 0;
+        } else if( errno == COMPAT_ENOTCONN || errno == COMPAT_EWOULDBLOCK ) {
+          /* just ignore if the socket is not connected or recv would block */
+        } else {
+          /* TODO: what should we do when there's an unexpected error */
+          ui_error( UI_ERROR_ERROR,
+                    "ttx2000s: recv returned unexpected errno %d: %s\n", errno,
+                    compat_socket_get_strerror() );
+          ttx2000s_connected = 0; /* the connection has failed */
+        }
+      } else {
+        /* failed to read a whole field at once. This means a partial field
+        has been removed from buffer and packets will now be desynchronized */
+        
+        if( compat_socket_close( teletext_socket ) ) {
+          ui_error( UI_ERROR_ERROR,
+                    "ttx2000s: close returned unexpected errno %d: %s\n",
+                    compat_socket_get_error(), compat_socket_get_strerror() );
+        }
         ttx2000s_connected = 0; /* the connection has failed */
       }
     }
@@ -446,6 +496,23 @@ ttx2000s_unittest( void )
   int r = 0;
 
   #ifdef BUILD_TTX2000S
+  int was_active = periph_is_active( PERIPH_TYPE_TTX2000S );
+  int saved_line_counter = ttx2000s_line_counter;
+  libspectrum_byte saved_first;
+  libspectrum_byte saved_last;
+
+  if( !was_active )
+    periph_activate_type( PERIPH_TYPE_TTX2000S, 1 );
+
+  saved_first = ttx2000s_sram_read( 0x2000 );
+  saved_last = ttx2000s_sram_read( 0x23ff );
+
+  ttx2000s_sram_write( 0x2000, 0x55 );
+  ttx2000s_sram_write( 0x23ff, 0xaa );
+  if( ttx2000s_sram_read( 0x2400 ) != 0x55 ||
+      ttx2000s_sram_read( 0x27ff ) != 0xaa )
+    r++;
+
   ttx2000s_paged = 1;
   ttx2000s_memory_map();
   machine_current->ram.romcs = 1;
@@ -464,7 +531,13 @@ ttx2000s_unittest( void )
   machine_current->ram.romcs = 0;
 
   r += unittests_paging_test_48( 2 );
-  
+
+  ttx2000s_sram_write( 0x2000, saved_first );
+  ttx2000s_sram_write( 0x23ff, saved_last );
+  ttx2000s_line_counter = saved_line_counter;
+  if( !was_active )
+    periph_activate_type( PERIPH_TYPE_TTX2000S, 0 );
+
   #endif
 
   return r;

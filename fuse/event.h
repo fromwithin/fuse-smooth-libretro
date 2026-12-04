@@ -1,5 +1,5 @@
 /* event.h: Routines needed for dealing with the event list
-   Copyright (c) 2000-2004 Philip Kendall
+   Copyright (c) 2000-2016 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -28,7 +28,7 @@
 #include <glib.h>
 #endif				/* #ifdef HAVE_LIB_GLIB */
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 /* Information about an event */
 typedef struct event_t {

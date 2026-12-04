@@ -1,5 +1,5 @@
 /* scld.c: Routines for handling the Timex SCLD
-   Copyright (c) 2002-2016 Fredrick Meunier, Philip Kendall, Witold Filipczyk
+   Copyright (c) 2002-2021 Fredrick Meunier, Philip Kendall, Witold Filipczyk
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -24,7 +24,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,6 +146,33 @@ scld_dec_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
 static void
 scld_reset( int hard_reset GCC_UNUSED )
 {
+  /* The dock is meaningless on machines without Timex-style video support;
+     drop any dock state left behind by another machine or snapshot */
+  if( !( machine_current->capabilities &
+         LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_VIDEO ) ) {
+    dck_discard();
+
+    /* Machines without Timex support never repopulate the DOCK and EXROM
+       page mappings in their reset routines, so mappings loaded from a
+       snapshot with dock cartridges (see scld_from_snapshot()) would
+       survive this reset still pointing into the banks just dropped, and
+       a later save would read the freed data. Clear all of the mappings
+       here on either kind of reset; Timex machines replace the mappings
+       in their own reset routines, before this module reset. */
+    {
+      for( size_t i = 0; i < MEMORY_PAGES_IN_64K; i++ ) {
+        timex_dock[ i ].page = NULL;
+        timex_dock[ i ].writable = 0;
+        timex_dock[ i ].save_to_snapshot = 0;
+        timex_dock[ i ].contended = 0;
+        timex_exrom[ i ].page = NULL;
+        timex_exrom[ i ].writable = 0;
+        timex_exrom[ i ].save_to_snapshot = 0;
+        timex_exrom[ i ].contended = 0;
+      }
+    }
+  }
+
   scld_last_dec.byte = 0;
 }
 
@@ -219,22 +246,8 @@ static void
 scld_dock_exrom_from_snapshot( memory_page *dest, int page_num, int writable,
                                void *source )
 {
-  int i;
-  libspectrum_byte *data = memory_pool_allocate( 0x2000 );
-  
-  memcpy( data, source, 0x2000 );
-
-  for( i = 0; i < MEMORY_PAGES_IN_8K; i++ ) {
-    memory_page *page = &dest[ page_num * MEMORY_PAGES_IN_8K + i ];
-    page->offset = i * MEMORY_PAGE_SIZE;
-    page->page_num = page_num;
-    page->writable = writable;
-    page->page = data + page->offset;
-    page->save_to_snapshot = 1;
-  }
-
-  /* Reset contention for pages */
-  scld_set_exrom_dock_contention();
+  dck_restore_page( dest == timex_dock ? LIBSPECTRUM_DCK_BANK_DOCK :
+                    LIBSPECTRUM_DCK_BANK_EXROM, page_num, writable, source );
 }
 
 static void

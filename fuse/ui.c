@@ -1,6 +1,6 @@
 /* ui.c: User interface routines, but those which are independent of any UI
-   Copyright (c) 2002-2015 Philip Kendall
-   Copyright (c) 2016 Sergio Baldoví
+   Copyright (c) 2002-2017 Philip Kendall
+   Copyright (c) 2016-2021 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -22,30 +22,59 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
+#ifdef ENABLE_AUTOMATION
+#include "automation/automation.h"
+#endif
 #include "fuse.h"
 #include "peripherals/if1.h"
 #include "peripherals/kempmouse.h"
 #include "settings.h"
 #include "tape.h"
 #include "ui/ui.h"
+#include "ui/ui_internals.h"
+#include "ui/uidisplay.h"
 #include "ui/uimedia.h"
+#include "ui/widget/widget.h"
 
 #define MESSAGE_MAX_LENGTH 256
 
+/* We don't start in a widget */
+int ui_widget_level = -1;
+
 static char last_message[ MESSAGE_MAX_LENGTH ] = "";
 static size_t frames_since_last_message = 0;
+static uidisplay_hotswap_reason next_hotswap_reason =
+  UIDISPLAY_HOTSWAP_REASON_NONE;
 
 static int
 print_error_to_stderr( ui_error_level severity, const char *message );
+static int
+ui_verror_internal( ui_error_level severity, const char *format, va_list ap,
+                    int console_only );
+
+void
+uidisplay_set_next_hotswap_reason( uidisplay_hotswap_reason reason )
+{
+  next_hotswap_reason = reason;
+}
+
+uidisplay_hotswap_reason
+uidisplay_take_next_hotswap_reason( void )
+{
+  uidisplay_hotswap_reason reason = next_hotswap_reason;
+
+  next_hotswap_reason = UIDISPLAY_HOTSWAP_REASON_NONE;
+  return reason;
+}
 
 int
 ui_error( ui_error_level severity, const char *format, ... )
@@ -61,7 +90,27 @@ ui_error( ui_error_level severity, const char *format, ... )
 }
 
 int
+ui_error_console( ui_error_level severity, const char *format, ... )
+{
+  int error;
+  va_list ap;
+
+  va_start( ap, format );
+  error = ui_verror_internal( severity, format, ap, 1 );
+  va_end( ap );
+
+  return error;
+}
+
+int
 ui_verror( ui_error_level severity, const char *format, va_list ap )
+{
+  return ui_verror_internal( severity, format, ap, 0 );
+}
+
+static int
+ui_verror_internal( ui_error_level severity, const char *format, va_list ap,
+                    int console_only )
 {
   char message[ MESSAGE_MAX_LENGTH ];
 
@@ -79,8 +128,14 @@ ui_verror( ui_error_level severity, const char *format, va_list ap )
 
   print_error_to_stderr( severity, message );
 
-  /* Do any UI-specific bits as well */
-  ui_error_specific( severity, message );
+  if( console_only ) {
+#ifdef ENABLE_AUTOMATION
+    automation_diagnostic( severity, message );
+#endif
+  } else {
+    /* Do any UI-specific bits as well */
+    ui_error_specific( severity, message );
+  }
 
   return 0;
 }
@@ -102,6 +157,22 @@ ui_confirm_save( const char *format, ... )
   return confirm;
 }
 
+int
+ui_query( const char *format, ... )
+{
+  va_list ap;
+  char message[ MESSAGE_MAX_LENGTH ];
+  int confirm;
+
+  va_start( ap, format );
+  vsnprintf( message, MESSAGE_MAX_LENGTH, format, ap );
+  va_end( ap );
+
+  confirm = ui_query_message( message );
+
+  return confirm;
+}
+
 static int
 print_error_to_stderr( ui_error_level severity, const char *message )
 {
@@ -109,13 +180,13 @@ print_error_to_stderr( ui_error_level severity, const char *message )
      informational */
   if( severity > UI_ERROR_INFO ) {
 
-    /* For the fb and svgalib UIs, we don't want to write to stderr if
+    /* For the fb UI, we don't want to write to stderr if
        it's a terminal, as it's then likely to be what we're currently
        using for graphics output, and writing text to it isn't a good
        idea. Things are OK if we're exiting though */
-#if defined( UI_FB ) || defined( UI_SVGA )
+#ifdef UI_FB
     if( isatty( STDERR_FILENO ) && !fuse_exiting ) return 1;
-#endif			/* #if defined( UI_FB ) || defined( UI_SVGA ) */
+#endif			/* #ifdef UI_FB */
 
     fprintf( stderr, "%s: ", fuse_progname );
 
@@ -233,6 +304,11 @@ static const struct menu_item_entries menu_item_lookup[] = {
   
   { UI_MENU_ITEM_MACHINE_PROFILER, "/Machine/Profiler/Stop",
     "/Machine/Profiler/Start", 1 },
+
+#ifdef USE_WIDGET
+  { UI_MENU_ITEM_MACHINE_DISCIPLE_MAGIC_BUTTON,
+    "/Machine/DISCiPLE Magic Button" },
+#endif
 
   { UI_MENU_ITEM_MACHINE_MULTIFACE, "/Machine/Multiface Red Button" },
 
@@ -771,6 +847,31 @@ ui_mdr_write( int which, int saveas )
   return err;
 }
 
+#ifdef USE_WIDGET
+int
+ui_widget_init( void )
+{
+  return widget_init();
+}
+
+int
+ui_widget_end( void )
+{
+  return widget_end();
+}
+#else
+int
+ui_widget_init( void )
+{
+  return 0;
+}
+
+int
+ui_widget_end( void )
+{
+  return 0;
+}
+
 void
 ui_popup_menu( int native_key )
 {
@@ -780,3 +881,4 @@ void
 ui_widget_keyhandler( int native_key )
 {
 }
+#endif				/* #ifndef USE_WIDGET */

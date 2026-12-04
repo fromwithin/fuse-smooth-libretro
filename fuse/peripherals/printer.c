@@ -1,7 +1,7 @@
 /* printer.c: Printer support
    Copyright (c) 2001-2016 Ian Collier, Russell Marks, Philip Kendall
    Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2015 Fredrick Meunier
+   Copyright (c) 2015-2021 Fredrick Meunier
    Copyright (c) 2016 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
@@ -28,8 +28,7 @@
  * Well, `based' is an understatement, it's almost exactly the same. :-)
  */
    
-#include <config.h>
-#include <streams/file_stream.h>
+#include "config.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,8 +45,8 @@
 
 static int printer_graphics_enabled=0;
 static int printer_text_enabled=0;
-static RFILE *printer_graphics_file=NULL;
-static RFILE *printer_text_file=NULL;
+static FILE *printer_graphics_file=NULL;
+static FILE *printer_text_file=NULL;
 
 /* for the ZX Printer */
 static int zxpframes,zxpspeed,zxpnewspeed;
@@ -144,19 +143,19 @@ static void printer_text_init(void)
 static int printer_zxp_open_file(void)
 {
 static const char * const pbmstart="P4\n256 ";
-RFILE *tmpf;
+FILE *tmpf;
 int overwrite=1;
 
 if(!printer_graphics_enabled || !settings_current.printer_graphics_filename)
   return(0);
 
 /* first, see if there's an existing file we can add to. */
-if((tmpf=filestream_open( settings_current.printer_graphics_filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE ))!=NULL)
+if((tmpf=fopen(settings_current.printer_graphics_filename,"rb"))!=NULL)
   {
   char buf[7+10+1];		/* 7 being length of pbmstart */
 
   /* check it has a header in our slightly odd format. */
-  if(filestream_read( tmpf, buf, sizeof(buf) )==sizeof(buf) &&
+  if(fread(buf,1,sizeof(buf),tmpf)==sizeof(buf) &&
      memcmp(buf,pbmstart,strlen(pbmstart))==0 &&
      buf[sizeof(buf)-1]=='\n')
     {
@@ -191,15 +190,11 @@ if((tmpf=filestream_open( settings_current.printer_graphics_filename, RETRO_VFS_
       }
     }
 
-  filestream_close(tmpf);
+  fclose(tmpf);
   }
 
-if((printer_graphics_file=filestream_open(
-      settings_current.printer_graphics_filename,
-      overwrite ? RETRO_VFS_FILE_ACCESS_WRITE
-                : (RETRO_VFS_FILE_ACCESS_READ_WRITE |
-                   RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING),
-      RETRO_VFS_FILE_ACCESS_HINT_NONE))==NULL)
+if((printer_graphics_file=fopen(settings_current.printer_graphics_filename,
+                                overwrite?"wb":"r+b"))==NULL)
   {
   ui_error(UI_ERROR_ERROR,"Couldn't open '%s', graphics printout disabled",
 	   settings_current.printer_graphics_filename);
@@ -210,17 +205,19 @@ if((printer_graphics_file=filestream_open(
 if(overwrite)
   {
   /* we reserve 10 chars for height */
-  filestream_printf(printer_graphics_file,"%s",pbmstart);
-  filestream_printf(printer_graphics_file,"%10d\n",0);
+  fputs(pbmstart,printer_graphics_file);
+  fprintf(printer_graphics_file,"%10d\n",0);
   }
 else
   {
   /* if appending, seek to the correct place */
-  if(filestream_seek( printer_graphics_file, strlen(pbmstart)+10+1+(256/8)*zxpheight, RETRO_VFS_SEEK_POSITION_START )!=0)
+  if(fseek(printer_graphics_file,
+           strlen(pbmstart)+10+1+(256/8)*zxpheight,
+           SEEK_SET)!=0)
     {
     ui_error(UI_ERROR_ERROR,
 	     "Couldn't seek on file, graphics printout disabled");
-    filestream_close(printer_graphics_file);
+    fclose(printer_graphics_file);
     printer_graphics_file=NULL;
     printer_graphics_enabled=0;
     }
@@ -236,9 +233,7 @@ if(!printer_text_enabled || !settings_current.printer_text_filename)
   return(0);
 
 /* append to any existing file... */
-if((printer_text_file=filestream_open(settings_current.printer_text_filename,
-      RETRO_VFS_FILE_ACCESS_WRITE | RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING,
-      RETRO_VFS_FILE_ACCESS_HINT_NONE))==NULL)
+if((printer_text_file=fopen(settings_current.printer_text_filename,"ab"))==NULL)
   {
   ui_error(UI_ERROR_ERROR,"Couldn't open '%s', text printout disabled",
 	   settings_current.printer_text_filename);
@@ -246,12 +241,9 @@ if((printer_text_file=filestream_open(settings_current.printer_text_filename,
   return(0);
   }
 
-/* The stdio "a" mode this replaced positioned writes at the end of the
-   file; UPDATE_EXISTING only stops VFS truncating it, so seek explicitly. */
-filestream_seek(printer_text_file, 0, RETRO_VFS_SEEK_POSITION_END);
-
 /* ensure users have immediate access to text file contents */
-/* setbuf() has no VFS equivalent; flush explicitly instead. */
+setbuf( printer_text_file, NULL );
+
 return(1);
 }
 
@@ -268,7 +260,7 @@ if(!printer_text_enabled)
 if(!printer_text_file && !printer_text_open_file())
   return;
 
-filestream_putc( printer_text_file, c );
+fputc(c,printer_text_file);
 }
 
 
@@ -281,10 +273,10 @@ if(!printer_graphics_enabled || !zxpheight) return;
 if(!printer_graphics_file && !printer_zxp_open_file())
   return;
 
-pos=filestream_tell(printer_graphics_file);
+pos=ftell(printer_graphics_file);
 
 /* seek back to write the image height */
-if(filestream_seek( printer_graphics_file, strlen("P4\n256 "), RETRO_VFS_SEEK_POSITION_START )!=0)
+if(fseek(printer_graphics_file,strlen("P4\n256 "),SEEK_SET)!=0)
   ui_error(UI_ERROR_ERROR,
 	   "Couldn't seek to write graphics printout image height");
 else
@@ -293,14 +285,14 @@ else
    * breaks the format as defined in pbm(5) (not to mention breaking
    * when read by zgv :-)). So they're now before the height.
    */
-  filestream_printf(printer_graphics_file,"%10d",zxpheight);
+  fprintf(printer_graphics_file,"%10d",zxpheight);
   }
 
-if(filestream_seek( printer_graphics_file, pos, RETRO_VFS_SEEK_POSITION_START )!=0)
+if(fseek(printer_graphics_file,pos,SEEK_SET)!=0)
   {
   ui_error(UI_ERROR_ERROR,
 	   "Couldn't re-seek on file, graphics printout disabled");
-  filestream_close(printer_graphics_file);
+  fclose(printer_graphics_file);
   printer_graphics_file=NULL;
   printer_graphics_enabled=0;
   }
@@ -319,7 +311,7 @@ if(!printer_graphics_enabled || !printer_graphics_file || zxpheight==0)
 /* write header */
 printer_zxp_update_header();
 
-filestream_close(printer_graphics_file);
+fclose(printer_graphics_file);
 printer_graphics_file=NULL;
 printer_graphics_enabled=0;
 }
@@ -332,7 +324,7 @@ if(!printer_text_enabled)
 
 if(printer_text_file)
   {
-  filestream_close(printer_text_file);
+  fclose(printer_text_file);
   printer_text_file=NULL;
   }
 }
@@ -385,6 +377,11 @@ for(f=31;f>=0 && outbuf[f]==32;f--)
 
 for(f=0;f<32 && outbuf[f];f++)
   printer_text_output_char(outbuf[f]);
+
+/* Use native line endings for decoded ZX Printer text. */
+#ifdef WIN32
+printer_text_output_char('\r');
+#endif
 printer_text_output_char('\n');
 }
 
@@ -417,7 +414,7 @@ for(i=0;i<32;i++)
   
   *ptr++=d;
   
-  filestream_putc( printer_graphics_file, d );
+  fputc(d,printer_graphics_file);
   }
 
 if(zxplineofchar>=8)

@@ -51,6 +51,7 @@ internal_tap_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
 		   const size_t length, libspectrum_id_t type )
 {
   libspectrum_tape_block *block;
+  libspectrum_error error;
   size_t data_length, buf_length; libspectrum_byte *data;
 
   const libspectrum_byte *ptr, *end;
@@ -124,7 +125,12 @@ internal_tap_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
     /* Give a 1s pause after each block */
     libspectrum_set_pause_ms( block, 1000 );
 
-    libspectrum_tape_append_block( tape, block );
+    error = libspectrum_tape_append_block( tape, block );
+    if( error ) {
+      libspectrum_tape_block_free( block );
+      libspectrum_tape_clear( tape );
+      return error;
+    }
   }
 
   return LIBSPECTRUM_ERROR_NONE;
@@ -137,6 +143,17 @@ internal_tap_write( libspectrum_buffer *buffer, libspectrum_tape *tape,
   libspectrum_tape_iterator iterator;
   libspectrum_tape_block *block;
   libspectrum_error error;
+
+  /* Recorded PZX pulses need decoding, not the legacy skip-and-warn path. */
+  for( block = libspectrum_tape_iterator_init( &iterator, tape ); block;
+       block = libspectrum_tape_iterator_next( &iterator ) ) {
+    libspectrum_tape_type block_type = libspectrum_tape_block_type( block );
+    if( block_type == LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE ||
+        block_type == LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK ) {
+      if( type != LIBSPECTRUM_ID_TAPE_TAP ) return LIBSPECTRUM_ERROR_INVALID;
+      return internal_tap_write_pzx( buffer, tape );
+    }
+  }
 
   for( block = libspectrum_tape_iterator_init( &iterator, tape );
        block;
@@ -170,11 +187,12 @@ internal_tap_write( libspectrum_buffer *buffer, libspectrum_tape *tape,
     case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:
     case LIBSPECTRUM_TAPE_BLOCK_LOOP_START:     /* Could do better? */
     case LIBSPECTRUM_TAPE_BLOCK_LOOP_END:
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
     case LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE:
     case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK:
       error = skip_block( block, "conversion almost certainly won't work" );
-      if( error != LIBSPECTRUM_ERROR_NONE ) { return 1; }
+      if( error != LIBSPECTRUM_ERROR_NONE ) { return error; }
       done = 1;
       break;
 
@@ -183,7 +201,7 @@ internal_tap_write( libspectrum_buffer *buffer, libspectrum_tape *tape,
     case LIBSPECTRUM_TAPE_BLOCK_SELECT:
     case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL:
       error = skip_block( block, "conversion may not work" );
-      if( error != LIBSPECTRUM_ERROR_NONE ) { return 1; }
+      if( error != LIBSPECTRUM_ERROR_NONE ) { return error; }
       done = 1;
       break;
 
@@ -197,7 +215,7 @@ internal_tap_write( libspectrum_buffer *buffer, libspectrum_tape *tape,
     case LIBSPECTRUM_TAPE_BLOCK_CUSTOM:
     case LIBSPECTRUM_TAPE_BLOCK_CONCAT:
       error = skip_block( block, NULL );
-      if( error != LIBSPECTRUM_ERROR_NONE ) { return 1; }
+      if( error != LIBSPECTRUM_ERROR_NONE ) { return error; }
       done = 1;
       break;
     }
@@ -220,51 +238,34 @@ static libspectrum_error
 write_rom( libspectrum_tape_block *block, libspectrum_buffer *buffer,
 	   libspectrum_id_t type )
 {
-  libspectrum_error error;
-
-  error = write_tap_block( buffer, libspectrum_tape_block_data( block ),
-			   libspectrum_tape_block_data_length( block ), type );
-  if( error != LIBSPECTRUM_ERROR_NONE ) return error;
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return write_tap_block( buffer, libspectrum_tape_block_data( block ),
+			  libspectrum_tape_block_data_length( block ), type );
 }
 
 static libspectrum_error
 write_turbo( libspectrum_tape_block *block, libspectrum_buffer *buffer,
              libspectrum_id_t type )
 {
-  libspectrum_error error;
-
-  /* Print out a warning about converting a turbo block */
   libspectrum_print_error(
     LIBSPECTRUM_ERROR_WARNING,
     "write_turbo: converting Turbo Speed Data Block (ID 0x11); conversion may well not work"
   );
 
-  error = write_tap_block( buffer, libspectrum_tape_block_data( block ),
-			   libspectrum_tape_block_data_length( block ), type );
-  if( error != LIBSPECTRUM_ERROR_NONE ) return error;
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return write_tap_block( buffer, libspectrum_tape_block_data( block ),
+			  libspectrum_tape_block_data_length( block ), type );
 }
 
 static libspectrum_error
 write_pure_data( libspectrum_tape_block *block, libspectrum_buffer *buffer,
 		 libspectrum_id_t type )
 {
-  libspectrum_error error;
-
-  /* Print out a warning about converting a pure data block */
   libspectrum_print_error(
     LIBSPECTRUM_ERROR_WARNING,
     "write_pure_data: converting Pure Data Block (ID 0x14); conversion almost certainly won't work"
   );
 
-  error = write_tap_block( buffer, libspectrum_tape_block_data( block ),
-			   libspectrum_tape_block_data_length( block ), type );
-  if( error != LIBSPECTRUM_ERROR_NONE ) return error;
-
-  return LIBSPECTRUM_ERROR_NONE;
+  return write_tap_block( buffer, libspectrum_tape_block_data( block ),
+			  libspectrum_tape_block_data_length( block ), type );
 }
 
 static libspectrum_error

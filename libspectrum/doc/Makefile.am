@@ -1,5 +1,5 @@
 ## Process this file with automake to produce Makefile.in
-## Copyright (c) 2004 Philip Kendall
+## Copyright (c) 2004-2026 Philip Kendall
 
 ## This program is free software; you can redistribute it and/or modify
 ## it under the terms of the GNU General Public License as published by
@@ -24,4 +24,5 @@ man_MANS = doc/libspectrum.3
 EXTRA_DIST += \
 	$(man_MANS) \
 	doc/libspectrum.txt \
+	doc/releasing.md \
 	doc/Makefile.am

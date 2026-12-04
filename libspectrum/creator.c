@@ -43,10 +43,7 @@ struct libspectrum_creator {
 libspectrum_creator*
 libspectrum_creator_alloc( void )
 {
-  libspectrum_creator *creator = libspectrum_new( libspectrum_creator, 1 );
-  creator->custom = NULL;
-  creator->custom_length = 0;
-  return creator;
+  return libspectrum_new0( libspectrum_creator, 1 );
 }
 
 libspectrum_error
@@ -62,14 +59,22 @@ libspectrum_error
 libspectrum_creator_set_program( libspectrum_creator *creator,
 				 const char *program )
 {
+  char *utf8;
+  size_t length;
+  internal_tape_text_convert( program, 2, &utf8 );
+  length = strlen( utf8 );
+  if( length >= sizeof( creator->program ) ) {
+    length = sizeof( creator->program ) - 1;
+    while( length && ( (unsigned char)utf8[length] & 0xc0 ) == 0x80 ) length--;
+  }
   memset( creator->program, 0, sizeof( creator->program ) );
-  snprintf( (char*)creator->program, sizeof( creator->program ), "%s",
-	    program );
+  memcpy( creator->program, utf8, length );
+  libspectrum_free( utf8 );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
 const char*
-libspectrum_creator_program( libspectrum_creator *creator )
+libspectrum_creator_program( const libspectrum_creator *creator )
 {
   return creator->program;
 }
@@ -82,7 +87,7 @@ libspectrum_error libspectrum_creator_set_major( libspectrum_creator *creator,
 }
 
 libspectrum_word
-libspectrum_creator_major( libspectrum_creator *creator )
+libspectrum_creator_major( const libspectrum_creator *creator )
 {
   return creator->major;
 }
@@ -95,7 +100,7 @@ libspectrum_error libspectrum_creator_set_minor( libspectrum_creator *creator,
 }
 
 libspectrum_word
-libspectrum_creator_minor( libspectrum_creator *creator )
+libspectrum_creator_minor( const libspectrum_creator *creator )
 {
   return creator->minor;
 }
@@ -109,7 +114,7 @@ libspectrum_creator_set_competition_code( libspectrum_creator *creator,
 }
 
 libspectrum_dword
-libspectrum_creator_competition_code( libspectrum_creator *creator )
+libspectrum_creator_competition_code( const libspectrum_creator *creator )
 {
   return creator->competition_code;
 }
@@ -124,13 +129,13 @@ libspectrum_creator_set_custom( libspectrum_creator *creator,
 }
 
 libspectrum_byte*
-libspectrum_creator_custom( libspectrum_creator *creator )
+libspectrum_creator_custom( const libspectrum_creator *creator )
 {
   return creator->custom;
 }
 
 size_t
-libspectrum_creator_custom_length( libspectrum_creator *creator )
+libspectrum_creator_custom_length( const libspectrum_creator *creator )
 {
   return creator->custom_length;
 }

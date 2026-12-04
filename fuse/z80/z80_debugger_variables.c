@@ -1,5 +1,5 @@
 /* z80_debugger_variables.c: routines to expose Z80 registers to the debugger
-   Copyright (c) 2016 Philip Kendall
+   Copyright (c) 2016-2018 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,9 +21,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger/debugger.h"
 #include "z80.h"
@@ -129,7 +129,7 @@ DEBUGGER_CALLBACKS(Q)
 static libspectrum_dword
 get_R( void )
 {
-  return ( R7 & 0x80 ) | ( R & 0x7f );
+  return ( R7 & Z80_R7_MASK ) | ( R & Z80_R_LOWER_BITS );
 }
 
 static void

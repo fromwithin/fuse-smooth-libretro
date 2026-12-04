@@ -1,5 +1,5 @@
 /* tape_accessors.c: accessor functions for libspectrum_tape_block
-   Copyright (c) 2003 Philip Kendall
+   Copyright (c) 2003,2021 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -147,6 +147,7 @@ libspectrum_tape_block_data( libspectrum_tape_block *block )
     case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: return block->types.pure_data.data;
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: return block->types.raw_data.data;
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: return block->types.rle_pulse.data;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.rle.data;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: return block->types.rom.data;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: return block->types.turbo.data;
 
@@ -169,6 +170,7 @@ libspectrum_tape_block_data_length( libspectrum_tape_block *block )
     case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: return block->types.pure_data.length;
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: return block->types.raw_data.length;
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: return block->types.rle_pulse.length;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.rle.length;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: return block->types.rom.length;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: return block->types.turbo.length;
 
@@ -258,6 +260,7 @@ libspectrum_tape_block_pause( libspectrum_tape_block *block )
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: return block->types.raw_data.pause;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: return block->types.rom.pause;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: return block->types.turbo.pause;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.pause;
 
     default:
       libspectrum_print_error(
@@ -273,6 +276,7 @@ libspectrum_tape_block_pause_tstates( libspectrum_tape_block *block )
 {
   switch( block->type ) {
 
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.pause_tstates;
     case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA: return block->types.generalised_data.pause_tstates;
     case LIBSPECTRUM_TAPE_BLOCK_MESSAGE: return block->types.message.time_tstates;
     case LIBSPECTRUM_TAPE_BLOCK_PAUSE: return block->types.pause.length_tstates;
@@ -392,6 +396,56 @@ libspectrum_tape_block_scale( libspectrum_tape_block *block )
   switch( block->type ) {
 
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: return block->types.rle_pulse.scale;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.rle.scale;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%02x given to %s", block->type, __func__
+      );
+      return -1;
+  }
+}
+
+libspectrum_dword
+libspectrum_tape_block_sample_rate( libspectrum_tape_block *block )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: return block->types.rle_pulse.sample_rate;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.rle.sample_rate;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%02x given to %s", block->type, __func__
+      );
+      return -1;
+  }
+}
+
+libspectrum_dword
+libspectrum_tape_block_csw_pulses( libspectrum_tape_block *block )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.pulses;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%02x given to %s", block->type, __func__
+      );
+      return -1;
+  }
+}
+
+libspectrum_byte
+libspectrum_tape_block_csw_compression( libspectrum_tape_block *block )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: return block->types.tzx_csw.compression;
 
     default:
       libspectrum_print_error(
@@ -558,6 +612,9 @@ libspectrum_tape_block_level( libspectrum_tape_block *block )
 
     case LIBSPECTRUM_TAPE_BLOCK_PAUSE: return block->types.pause.level;
     case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK: return block->types.data_block.initial_level;
+    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
+      return block->types.rle_pulse.has_initial_level ?
+        block->types.rle_pulse.initial_level : -1;
     case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL: return block->types.set_signal_level.level;
 
     default:

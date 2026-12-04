@@ -1,5 +1,5 @@
 /* rzx.c: routines for dealing with .rzx files
-   Copyright (c) 2002-2015 Philip Kendall
+   Copyright (c) 2002-2026 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -121,6 +121,9 @@ struct libspectrum_rzx {
   libspectrum_rzx_frame_t *data_frame;
   size_t in_count;
 
+  /* Creator metadata */
+  libspectrum_creator *creator;
+
   /* Signature parameters */
   const libspectrum_byte *signed_start;
   size_t signed_length;
@@ -130,7 +133,8 @@ struct libspectrum_rzx {
 static libspectrum_error
 rzx_read_header( const libspectrum_byte **ptr, const libspectrum_byte *end );
 static libspectrum_error
-rzx_read_creator( const libspectrum_byte **ptr, const libspectrum_byte *end );
+rzx_read_creator( libspectrum_rzx *rzx, const libspectrum_byte **ptr,
+                  const libspectrum_byte *end );
 static libspectrum_error
 rzx_read_snapshot( libspectrum_rzx *rzx, const libspectrum_byte **ptr,
 		   const libspectrum_byte *end );
@@ -181,7 +185,7 @@ const libspectrum_word libspectrum_rzx_repeat_frame = 0xffff;
 static void
 block_alloc( rzx_block_t **block, libspectrum_rzx_block_id type )
 {
-  *block = libspectrum_new0( rzx_block_t, 1 );
+  *block = libspectrum_new( rzx_block_t, 1 );
   (*block)->type = type;
 }
 
@@ -198,12 +202,9 @@ block_free( rzx_block_t *block )
 
   case LIBSPECTRUM_RZX_INPUT_BLOCK:
     input = &( block->types.input );
-    if( input->frames ) {
-      for( i = 0; i < input->count; i++ )
-        if( !input->frames[i].repeat_last )
-          libspectrum_free( input->frames[i].in_bytes );
-      libspectrum_free( input->frames );
-    }
+    for( i = 0; i < input->count; i++ )
+      if( !input->frames[i].repeat_last ) libspectrum_free( input->frames[i].in_bytes );
+    libspectrum_free( input->frames );
     libspectrum_free( block );
     return LIBSPECTRUM_ERROR_NONE;
 
@@ -238,7 +239,7 @@ block_free( rzx_block_t *block )
 }
 
 static void
-block_free_wrapper( gpointer data, gpointer user_data )
+block_free_wrapper( gpointer data, gpointer user_data GCC_UNUSED )
 {
   block_free( data );
 }
@@ -259,12 +260,7 @@ find_block( gconstpointer a, gconstpointer b )
 libspectrum_rzx*
 libspectrum_rzx_alloc( void )
 {
-  libspectrum_rzx *rzx = libspectrum_new( libspectrum_rzx, 1 );
-  rzx->blocks = NULL;
-  rzx->current_block = NULL;
-  rzx->current_input = NULL;
-  rzx->signed_start = NULL;
-  return rzx;
+  return libspectrum_new0( libspectrum_rzx, 1 );
 }
 
 void
@@ -496,8 +492,10 @@ libspectrum_rzx_start_playback( libspectrum_rzx *rzx, int which,
     
     block = list->data;
 
-    /* Skip any blocks which aren't input recording blocks */
-    if( block->type != LIBSPECTRUM_RZX_INPUT_BLOCK ) continue;
+    /* Skip any blocks which aren't non-empty input recording blocks */
+    if( block->type != LIBSPECTRUM_RZX_INPUT_BLOCK ||
+        !block->types.input.count )
+      continue;
 
     /* Skip input recording blocks until we find the one we want */
     if( i-- ) continue;
@@ -557,7 +555,8 @@ libspectrum_rzx_playback_frame( libspectrum_rzx *rzx, int *finished,
 
       rzx_block_t *block = it->data;
 
-      if( block->type == LIBSPECTRUM_RZX_INPUT_BLOCK ) {
+      if( block->type == LIBSPECTRUM_RZX_INPUT_BLOCK &&
+          block->types.input.count ) {
 	rzx->current_block = it;
 	break;
       } else if( block->type == LIBSPECTRUM_RZX_SNAPSHOT_BLOCK ) {
@@ -592,6 +591,28 @@ libspectrum_rzx_playback_frame( libspectrum_rzx *rzx, int *finished,
   return LIBSPECTRUM_ERROR_NONE;
 }
 
+size_t
+libspectrum_rzx_playback_inputs_remaining( const libspectrum_rzx *rzx )
+{
+  if( !rzx->current_block || !rzx->current_input || !rzx->data_frame ||
+      rzx->current_frame >= rzx->current_input->count ||
+      rzx->in_count >= rzx->data_frame->count )
+    return 0;
+
+  return rzx->data_frame->count - rzx->in_count;
+}
+
+libspectrum_error
+libspectrum_rzx_playback_discard_inputs( libspectrum_rzx *rzx )
+{
+  if( !rzx->current_block || !rzx->current_input || !rzx->data_frame ||
+      rzx->current_frame >= rzx->current_input->count )
+    return LIBSPECTRUM_ERROR_INVALID;
+
+  rzx->in_count = rzx->data_frame->count;
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
 libspectrum_error
 libspectrum_rzx_playback( libspectrum_rzx *rzx, libspectrum_byte *byte )
 {
@@ -614,8 +635,15 @@ libspectrum_rzx_free( libspectrum_rzx *rzx )
 {
   g_slist_foreach( rzx->blocks, block_free_wrapper, NULL );
   g_slist_free( rzx->blocks );
+  if( rzx->creator ) libspectrum_creator_free( rzx->creator );
   libspectrum_free( rzx );
   return LIBSPECTRUM_ERROR_NONE;
+}
+
+const libspectrum_creator*
+libspectrum_rzx_creator( const libspectrum_rzx *rzx )
+{
+  return rzx->creator;
 }
 
 size_t
@@ -724,7 +752,7 @@ libspectrum_rzx_read( libspectrum_rzx *rzx, const libspectrum_byte *buffer,
     switch( id ) {
 
     case LIBSPECTRUM_RZX_CREATOR_BLOCK:
-      error = rzx_read_creator( &ptr, end );
+      error = rzx_read_creator( rzx, &ptr, end );
       if( error != LIBSPECTRUM_ERROR_NONE ) {
 	libspectrum_free( new_buffer );
 	return error;
@@ -810,42 +838,67 @@ rzx_read_header( const libspectrum_byte **ptr, const libspectrum_byte *end )
 }
 
 static libspectrum_error
-rzx_read_creator( const libspectrum_byte **ptr, const libspectrum_byte *end )
+rzx_read_creator( libspectrum_rzx *rzx, const libspectrum_byte **ptr,
+                  const libspectrum_byte *end )
 {
-  size_t length;
+  libspectrum_creator *creator;
+  libspectrum_byte *custom = NULL;
+  size_t length, custom_length, i;
+  char program[21];
 
-  /* Check we've got enough data for the block */
+  /* Check we've got enough data for the fixed part of the block */
   if( end - (*ptr) < 28 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			     "rzx_read_creator: not enough data in buffer" );
+                             "rzx_read_creator: not enough data in buffer" );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
   /* Get the length */
   length = libspectrum_read_dword( ptr );
-
-  /* Check the length is at least the 5 bytes already consumed, the way
-     rzx_read_sign_start() does. length is unsigned, so casting it to
-     ptrdiff_t and subtracting compares against a negative number when
-     length < 5: the test passes, and the advance below - evaluated in
-     size_t - wraps and moves ptr *backwards*, so the block loop in
-     libspectrum_rzx_read() never terminates. */
-  if( length < 5 ) {
+  if( length < 29 ) {
     libspectrum_print_error(
       LIBSPECTRUM_ERROR_CORRUPT,
-      "rzx_read_creator: block length %lu less than the minimum 5 bytes",
+      "rzx_read_creator: block length %lu less than the minimum 29 bytes",
       (unsigned long)length
     );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  if( end - (*ptr) < (ptrdiff_t)( length - 5 ) ) {
+  /* Check there's still enough data (the -5 is because we've already read
+     the block ID and the length) */
+  if( end - (*ptr) < (ptrdiff_t)length - 5 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			     "rzx_read_creator: not enough data in buffer" );
+                             "rzx_read_creator: not enough data in buffer" );
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
-  (*ptr) += length - 5;
+  if( rzx->creator ) {
+    (*ptr) += length - 5;
+    return LIBSPECTRUM_ERROR_NONE;
+  }
+
+  creator = libspectrum_creator_alloc();
+
+  memcpy( program, *ptr, 20 );
+  program[20] = '\0';
+  /* The RZX identification field is ASCII, not a locale-specific charset. */
+  for( i = 0; i < 20 && program[i]; i++ )
+    if( (unsigned char)program[i] >= 0x80 ) program[i] = '?';
+  libspectrum_creator_set_program( creator, program );
+  (*ptr) += 20;
+
+  libspectrum_creator_set_major( creator, libspectrum_read_word( ptr ) );
+  libspectrum_creator_set_minor( creator, libspectrum_read_word( ptr ) );
+
+  custom_length = length - 29;
+  if( custom_length ) {
+    custom = libspectrum_new( libspectrum_byte, custom_length );
+    memcpy( custom, *ptr, custom_length );
+    libspectrum_creator_set_custom( creator, custom, custom_length );
+    (*ptr) += custom_length;
+  }
+
+  rzx->creator = creator;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -875,18 +928,7 @@ rzx_read_snapshot( libspectrum_rzx *rzx, const libspectrum_byte **ptr,
 
   blocklength = libspectrum_read_dword( ptr );
 
-  /* Both skips below advance by blocklength - 9, so 9 is the real
-     minimum; a shorter value wraps in size_t and rewinds ptr. */
-  if( blocklength < 9 ) {
-    libspectrum_print_error(
-      LIBSPECTRUM_ERROR_CORRUPT,
-      "rzx_read_snapshot: block length %lu less than the minimum 9 bytes",
-      (unsigned long)blocklength
-    );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
-
-  if( end - (*ptr) < (ptrdiff_t)( blocklength - 5 ) ) {
+  if( end - (*ptr) < (ptrdiff_t)blocklength - 5 ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			     "rzx_read_snapshot: not enough data in buffer" );
     return LIBSPECTRUM_ERROR_CORRUPT;
@@ -1021,15 +1063,22 @@ rzx_read_input( libspectrum_rzx *rzx,
 
   /* Get the length and number of frames */
   blocklength = libspectrum_read_dword( ptr );
+  if( blocklength < 18 ) {
+    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
+                             "rzx_read_input: block length %lu less than the "
+                             "minimum 18 bytes",
+                             (unsigned long)blocklength );
+    libspectrum_free( rzx_block );
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  }
   block->count = libspectrum_read_dword( ptr );
 
   /* Frame size is undefined, so just skip it */
   (*ptr)++;
 
-  /* The frames are allocated by rzx_read_frames(), which can bound
-     block->count against the data actually available; count comes
-     straight from the file and allocating on it unchecked asks
-     libspectrum_malloc() for gigabytes, which aborts the process. */
+  /* Allocate memory for the frames */
+  block->frames = libspectrum_new( libspectrum_rzx_frame_t, block->count );
+  block->allocated = block->count;
 
   /* Fetch the T-state counter and the flags */
   block->tstates = libspectrum_read_dword( ptr );
@@ -1037,33 +1086,23 @@ rzx_read_input( libspectrum_rzx *rzx,
   flags = libspectrum_read_dword( ptr );
   compressed = flags & 0x02;
 
+  /* Discount the block intro */
+  blocklength -= 18;
+
+  /* Check that we've got enough data */
+  if( end - (*ptr) < (ptrdiff_t)blocklength ) {
+    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
+                             "rzx_read_input: not enough data in buffer" );
+    libspectrum_free( rzx_block );
+    return LIBSPECTRUM_ERROR_CORRUPT;
+  }
+
   if( compressed ) {
 
 #ifdef HAVE_ZLIB_H
 
     libspectrum_byte *data; const libspectrum_byte *data_ptr;
     size_t data_length = 0;
-
-    /* Discount the block intro. Guard first: blocklength comes from the
-       file, and anything under 18 wraps to a huge size_t which then casts
-       to a negative ptrdiff_t and slips past the bounds test below,
-       handing that length straight to the inflater. */
-    if( blocklength < 18 ) {
-      libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-                               "rzx_read_input: block length %lu too short",
-                               (unsigned long)blocklength );
-      block_free( rzx_block );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
-    blocklength -= 18;
-
-    /* Check that we've got enough compressed data */
-    if( end - (*ptr) < (ptrdiff_t)blocklength ) {
-      libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-			       "rzx_read_input: not enough data in buffer" );
-      block_free( rzx_block );
-      return LIBSPECTRUM_ERROR_CORRUPT;
-    }
 
     error = libspectrum_zlib_inflate( *ptr, blocklength, &data, &data_length );
     if( error != LIBSPECTRUM_ERROR_NONE ) {
@@ -1076,23 +1115,27 @@ rzx_read_input( libspectrum_rzx *rzx,
     data_ptr = data;
 
     error = rzx_read_frames( block, &data_ptr, data + data_length );
-    if( error ) { block_free( rzx_block ); libspectrum_free( data ); return error; }
+    if( error ) { libspectrum_free( rzx_block ); libspectrum_free( data ); return error; }
 
     libspectrum_free( data );
 
 #else				/* #ifdef HAVE_ZLIB_H */
 
     libspectrum_print_error( LIBSPECTRUM_ERROR_UNKNOWN,
-			     "rzx_read_input: zlib needed for decompression" );
-    block_free( rzx_block );
+                             "rzx_read_input: zlib needed for decompression" );
+    libspectrum_free( rzx_block );
     return LIBSPECTRUM_ERROR_UNKNOWN;
 
 #endif				/* #ifdef HAVE_ZLIB_H */
 
   } else {			/* Data not compressed */
 
-    error = rzx_read_frames( block, ptr, end );
-    if( error ) { block_free( rzx_block ); return error; }
+    const libspectrum_byte *block_end = *ptr + blocklength;
+
+    error = rzx_read_frames( block, ptr, block_end );
+    if( error ) { libspectrum_free( rzx_block ); return error; }
+
+    *ptr = block_end;
   }
 
   rzx->blocks = g_slist_append( rzx->blocks, rzx_block );
@@ -1104,26 +1147,7 @@ static libspectrum_error
 rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
 		 const libspectrum_byte *end )
 {
-  size_t i;
-
-  /* Every frame occupies at least four bytes (the instruction and IN
-     counts), so a count larger than the remaining data can describe is
-     corrupt. Check before allocating: block->count is read straight from
-     the file, and an unchecked value asks libspectrum_malloc() for
-     gigabytes - which aborts the whole process rather than failing the
-     load. */
-  if( block->count > (size_t)( end - (*ptr) ) / 4 ) {
-    libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
-                             "rzx_read_frames: %lu frames is more than the "
-                             "block can hold",
-                             (unsigned long)block->count );
-    return LIBSPECTRUM_ERROR_CORRUPT;
-  }
-
-  /* Zeroed, so every in_bytes starts NULL and block_free() can clean up
-     after a partial read without freeing uninitialised pointers. */
-  block->frames = libspectrum_new0( libspectrum_rzx_frame_t, block->count );
-  block->allocated = block->count;
+  size_t i, j;
 
   /* And read in the frames */
   for( i=0; i < block->count; i++ ) {
@@ -1132,6 +1156,9 @@ rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
     if( end - (*ptr) < 4 ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			       "rzx_read_frames: not enough data in buffer" );
+      for( j=0; j<i; j++ ) {
+	if( !block->frames[j].repeat_last ) libspectrum_free( block->frames[j].in_bytes );
+      }
       return LIBSPECTRUM_ERROR_CORRUPT;
     }
 
@@ -1148,6 +1175,9 @@ rzx_read_frames( input_block_t *block, const libspectrum_byte **ptr,
     if( end - (*ptr) < (ptrdiff_t)block->frames[i].count ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
 			       "rzx_read_frames: not enough data in buffer" );
+      for( j=0; j<i; j++ ) {
+	if( !block->frames[j].repeat_last ) libspectrum_free( block->frames[j].in_bytes );
+      }
       return LIBSPECTRUM_ERROR_CORRUPT;
     }
 
@@ -1368,7 +1398,7 @@ libspectrum_rzx_write( libspectrum_byte **buffer, size_t *length,
 }
 
 static void
-rzx_write_header( libspectrum_buffer *buffer, int sign )
+rzx_write_header( libspectrum_buffer *buffer, int sign GCC_UNUSED )
 {
   libspectrum_buffer_write( buffer, rzx_signature, strlen( rzx_signature ) );
 
@@ -1405,9 +1435,16 @@ rzx_write_creator( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
                    libspectrum_creator *creator )
 {
   size_t custom_length = libspectrum_creator_custom_length( creator );
+  size_t length;
+  char *ascii;
+  libspectrum_byte program[20] = { 0 };
 
-  libspectrum_buffer_write( block_data, libspectrum_creator_program( creator ),
-                            20 );
+  internal_tape_text_convert( libspectrum_creator_program( creator ), 3, &ascii );
+  length = strlen( ascii );
+  if( length > sizeof( program ) ) length = sizeof( program );
+  memcpy( program, ascii, length );
+  libspectrum_free( ascii );
+  libspectrum_buffer_write( block_data, program, sizeof( program ) );
 
   libspectrum_buffer_write_word( block_data, libspectrum_creator_major( creator ) );
   libspectrum_buffer_write_word( block_data, libspectrum_creator_minor( creator ) );
@@ -1587,10 +1624,10 @@ rzx_write_input( input_block_t *block, libspectrum_buffer *buffer,
 }
 
 static libspectrum_error
-rzx_write_signed_start( libspectrum_buffer *buffer,
-                        libspectrum_buffer *block_data,
-                        libspectrum_rzx_dsa_key *key,
-			libspectrum_creator *creator )
+rzx_write_signed_start( libspectrum_buffer *buffer GCC_UNUSED,
+                        libspectrum_buffer *block_data GCC_UNUSED,
+                        libspectrum_rzx_dsa_key *key GCC_UNUSED,
+			libspectrum_creator *creator GCC_UNUSED )
 {
 #ifdef HAVE_GCRYPT_H
   /* Key ID */
@@ -1621,8 +1658,8 @@ rzx_write_signed_start( libspectrum_buffer *buffer,
 }
 
 static libspectrum_error
-rzx_write_signed_end( libspectrum_buffer *buffer, libspectrum_buffer *block_data,
-                      libspectrum_rzx_dsa_key *key )
+rzx_write_signed_end( libspectrum_buffer *buffer GCC_UNUSED, libspectrum_buffer *block_data GCC_UNUSED,
+                      libspectrum_rzx_dsa_key *key GCC_UNUSED )
 {
 #ifdef HAVE_GCRYPT_H
   libspectrum_error error;

@@ -1,5 +1,5 @@
 /* native.c: native speed routines for Fuse
-   Copyright (c) 1999-2008 Philip Kendall, Marek Januszewski, Fredrick Meunier
+   Copyright (c) 1999-2021 Philip Kendall, Marek Januszewski, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "compat.h"
 #include "timer.h"

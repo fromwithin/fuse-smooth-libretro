@@ -1,5 +1,5 @@
 /* breakpoint.c: a debugger breakpoint
-   Copyright (c) 2002-2011 Philip Kendall
+   Copyright (c) 2002-2017 Philip Kendall
    Copyright (c) 2013-2015 Sergio Baldoví
    Copyright (c) 2015 Tom Seddon
    Copyright (c) 2016 BogDan Vatra
@@ -24,12 +24,12 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <ctype.h>
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger_internals.h"
 #include "event.h"
@@ -72,8 +72,6 @@ static debugger_breakpoint* get_breakpoint_by_id( size_t id );
 static gint find_breakpoint_by_id( gconstpointer data,
 				   gconstpointer user_data );
 static void remove_time( gpointer data, gpointer user_data );
-static gint find_breakpoint_by_id( gconstpointer data,
-				   gconstpointer user_data );
 static gint find_breakpoint_by_address( gconstpointer data,
 					gconstpointer user_data );
 static void free_breakpoint( gpointer data, gpointer user_data );

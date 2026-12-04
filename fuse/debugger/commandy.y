@@ -1,6 +1,7 @@
 /* commandy.y: Parse a debugger command
-   Copyright (c) 2002-2016 Philip Kendall
+   Copyright (c) 2002-2017 Philip Kendall
    Copyright (c) 2015 Sergio Baldoví
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,7 +25,7 @@
 
 %{
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>		/* Needed by NetBSD yacc */
 #include <stdlib.h>
@@ -39,19 +40,6 @@
 
 #define YYDEBUG 1
 #define YYERROR_VERBOSE
-
-/* The parser's state and value stacks are automatic arrays of YYINITDEPTH
-   entries, so this constant is the size of yyparse()'s frame: 4032 bytes
-   at the bison default of 200. debugger_check() calls into here from
-   readbyte()/writebyte() and so from the z80 instruction loop, which puts
-   that frame on the emulation stack on frontends whose core thread has
-   little to spare. Measured depth over the debugger's command set is 8,
-   and rises by one per level of parenthesis nesting in a condition
-   expression; 64 leaves room for 58 levels before the parser has to grow.
-   Growing is not an error and not an alloca: YYSTACK_USE_ALLOCA is unset
-   in the generated parser, so the stacks move to malloc() and back on
-   YYMAXDEPTH terms, verified here to 512 levels. */
-#define YYINITDEPTH 64
 
 %}
 
@@ -82,6 +70,8 @@
 %token <token>	 COMPARISON	/* < > <= >= */
 %token <token>   EQUALITY	/* == != */
 %token <token>   NEGATE		/* ! ~ */
+%token           LSHIFT		/* << */
+%token           RSHIFT		/* >> */
 
 %token		 BASE
 %token		 BREAK
@@ -144,8 +134,9 @@
 %left '&'
 %left EQUALITY
 %left COMPARISON
+%left LSHIFT RSHIFT
 %left '+' '-'
-%left '*' '/'
+%left '*' '/' '%'
 %right NEGATE		/* Unary minus, unary plus, !, ~ */
 
 /* High precedence */
@@ -287,6 +278,22 @@ expression:   NUMBER { $$ = debugger_expression_new_number( $1, debugger_memory_
 	        $$ = debugger_expression_new_binaryop( '/', $1, $3, debugger_memory_pool );
 		if( !$$ ) YYABORT;
 	      }
+	    | expression '%' expression {
+	        $$ = debugger_expression_new_binaryop( '%', $1, $3, debugger_memory_pool );
+		if( !$$ ) YYABORT;
+	      }
+	    | expression LSHIFT expression {
+	        $$ = debugger_expression_new_binaryop(
+		  DEBUGGER_TOKEN_LEFT_SHIFT, $1, $3, debugger_memory_pool
+		);
+		if( !$$ ) YYABORT;
+	      }
+	    | expression RSHIFT expression {
+	        $$ = debugger_expression_new_binaryop(
+		  DEBUGGER_TOKEN_RIGHT_SHIFT, $1, $3, debugger_memory_pool
+		);
+		if( !$$ ) YYABORT;
+	      }
 	    | expression EQUALITY expression {
 	        $$ = debugger_expression_new_binaryop( $2, $1, $3, debugger_memory_pool );
 		if( !$$ ) YYABORT;
@@ -323,7 +330,7 @@ expression:   NUMBER { $$ = debugger_expression_new_number( $1, debugger_memory_
 
 debuggercommands:   debuggercommand { $$ = $1; }
                   | debuggercommands debuggercommand {
-                      $$ = fuse_mempool_new( debugger_memory_pool, char, strlen( $1 ) + strlen( $2 ) + 2 );
+                      $$ = mempool_new( debugger_memory_pool, char, strlen( $1 ) + strlen( $2 ) + 2 );
                       sprintf( $$, "%s\n%s", $1, $2 );
                     }
 

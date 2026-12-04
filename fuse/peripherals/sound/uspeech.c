@@ -26,21 +26,19 @@
 
 #include "config.h"
 
-#include <string.h>
-
 #include "libspectrum.h"
 
 #include "compat.h"
 #include "debugger/debugger.h"
 #include "infrastructure/startup_manager.h"
 #include "machine.h"
-#include "memory_pages.h"
+#include "memory.h"
 #include "module.h"
 #include "periph.h"
 #include "settings.h"
 #include "sp0256.h"
 #include "ui/ui.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "uspeech.h"
 #include "utils.h"
 

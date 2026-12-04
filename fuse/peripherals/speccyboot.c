@@ -24,7 +24,7 @@
    
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "compat.h"
 #include "debugger/debugger.h"
@@ -35,7 +35,7 @@
 #include "module.h"
 #include "periph.h"
 #include "settings.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 
 #include "speccyboot.h"
 

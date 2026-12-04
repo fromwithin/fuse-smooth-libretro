@@ -1,5 +1,5 @@
 /* specplus3.c: Spectrum +2A/+3 specific routines
-   Copyright (c) 1999-2015 Philip Kendall, Darren Salt, Gergely Szasz
+   Copyright (c) 1999-2017 Philip Kendall, Darren Salt, Gergely Szasz
    Copyright (c) 2016 Gergely Szasz
 
    This program is free software; you can redistribute it and/or modify
@@ -22,7 +22,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
 
@@ -32,7 +32,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "fuse.h"
@@ -59,7 +59,7 @@ static int normal_memory_map( int rom, int page );
 static void special_memory_map( int which );
 static void select_special_map( int page1, int page2, int page3, int page4 );
 
-static int specplus3_reset( void );
+static int specplus3_reset( int hard_reset, libspectrum_snap *snap );
 
 upd_fdc *specplus3_fdc;
 static fdd_t specplus3_drives[ SPECPLUS3_NUM_DRIVES ];
@@ -121,7 +121,7 @@ int specplus3_init( fuse_machine_info *machine )
   machine->ram.contend_delay_no_mreq = spectrum_contend_delay_none;
   machine->ram.valid_pages	     = 8;
 
-  machine->unattached_port = spectrum_unattached_port_amstrad;
+  machine->unattached_port = spectrum_unattached_port_none;
 
   specplus3_765_init();
   specplus3_menu_items();
@@ -172,7 +172,7 @@ specplus3_765_init( void )
 }
 
 void
-specplus3_765_reset( void )
+specplus3_765_reset( int hard_reset )
 {
   const fdd_params_t *dt;
 
@@ -186,24 +186,24 @@ specplus3_765_reset( void )
 }
 
 static int
-specplus3_reset( void )
+specplus3_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_plus3_0,
-                            settings_default.rom_plus3_0, 0x4000 );
+                            settings_default.rom_plus3_0, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 1, settings_current.rom_plus3_1,
-                            settings_default.rom_plus3_1, 0x4000 );
+                            settings_default.rom_plus3_1, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 2, settings_current.rom_plus3_2,
-                            settings_default.rom_plus3_2, 0x4000 );
+                            settings_default.rom_plus3_2, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 3, settings_current.rom_plus3_3,
-                            settings_default.rom_plus3_3, 0x4000 );
+                            settings_default.rom_plus3_3, 0x4000, snap );
   if( error ) return error;
 
-  error = specplus3_plus2a_common_reset();
+  error = specplus3_plus2a_common_reset( hard_reset );
   if( error ) return error;
 
   periph_clear();
@@ -213,7 +213,7 @@ specplus3_reset( void )
 
   periph_update();
 
-  specplus3_765_reset();
+  specplus3_765_reset( hard_reset );
   specplus3_menu_items();
 
   spec48_common_display_setup();
@@ -222,7 +222,7 @@ specplus3_reset( void )
 }
 
 int
-specplus3_plus2a_common_reset( void )
+specplus3_plus2a_common_reset( int hard_reset )
 {
   int error;
   size_t i;
@@ -446,15 +446,6 @@ ui_drive_inserted( const ui_media_drive_info_t *drive, int new )
 int
 specplus3_shutdown( void )
 {
-  /* specplus3_765_init() allocates this once; nothing released it, so a
-     second machine table build leaked the previous one. Both the +3 and
-     the +3e install this hook, so machine_end() calls it twice and it has
-     to tolerate the second call. */
-  if( specplus3_fdc ) {
-    libspectrum_free( specplus3_fdc );
-    specplus3_fdc = NULL;
-  }
-
   return 0;
 }
 

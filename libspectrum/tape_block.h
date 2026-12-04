@@ -1,5 +1,5 @@
 /* tape_block.h: individual tape block types
-   Copyright (c) 2003-2008 Philip Kendall
+   Copyright (c) 2003-2026 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -238,7 +238,7 @@ typedef struct libspectrum_tape_pause_block {
 
   libspectrum_dword length;
   libspectrum_dword length_tstates;
-  int level; /* 0/1 for low and high, anything else for not specified */
+  int level; /* 0/1 for low and high, -1 for not specified */
 
 } libspectrum_tape_pause_block;
 
@@ -351,14 +351,33 @@ typedef struct libspectrum_tape_rle_pulse_block {
   size_t length;
   libspectrum_byte *data;
   long scale;
+  /* Nonzero for sampled recordings: exact samples/second. Zero uses scale. */
+  libspectrum_dword sample_rate;
+  /* Optional absolute level of the first run. The public level accessor uses
+     -1 for the existing playback convention, 0 for low and 1 for high.
+     Zero-initialised blocks keep their legacy behaviour. These fields are
+     ignored in the embedded TZX CSW member, which inherits the tape level. */
+  int has_initial_level;
+  int initial_level;
 
 } libspectrum_tape_rle_pulse_block;
+
+/* The RLE member is first so timing and stream decoding can be shared. */
+typedef struct libspectrum_tape_tzx_csw_block {
+  libspectrum_tape_rle_pulse_block rle;
+  libspectrum_word pause;
+  libspectrum_dword pause_tstates;
+  libspectrum_dword pulses;
+  libspectrum_byte compression;
+} libspectrum_tape_tzx_csw_block;
 
 typedef struct libspectrum_tape_rle_pulse_block_state {
 
   /* Private data */
 
   size_t index;
+  libspectrum_dword remainder;
+  int csw_pause_pending;
 
 } libspectrum_tape_rle_pulse_block_state;
 
@@ -430,6 +449,9 @@ struct libspectrum_tape_block {
 
   libspectrum_tape_type type;
 
+  /* The tape which owns this block, or NULL before it is attached. */
+  libspectrum_tape *owner;
+
   union {
     libspectrum_tape_rom_block rom;
     libspectrum_tape_turbo_block turbo;
@@ -460,6 +482,7 @@ struct libspectrum_tape_block {
     libspectrum_tape_custom_block custom;
 
     libspectrum_tape_rle_pulse_block rle_pulse;
+    libspectrum_tape_tzx_csw_block tzx_csw;
 
     libspectrum_tape_pulse_sequence_block pulse_sequence;
     libspectrum_tape_data_block data_block;
@@ -467,6 +490,10 @@ struct libspectrum_tape_block {
   } types;
 
 };
+
+/* Notify an owning tape after a successful public block mutation. */
+void
+libspectrum_tape_block_changed( libspectrum_tape_block *block );
 
 struct libspectrum_tape_block_state {
 
@@ -477,6 +504,12 @@ struct libspectrum_tape_block_state {
      to do */
   GSList* loop_block;
   size_t loop_count;
+
+  /* Absolute logical signal level currently owned by this playback state. */
+  libspectrum_tape_signal_level signal_level;
+
+  /* If true then this block should start with the pulse level set to low */
+  int force_low_level;
 
   union {
     libspectrum_tape_rom_block_state rom;
@@ -494,6 +527,14 @@ struct libspectrum_tape_block_state {
 
 };
 
+typedef enum end_of_block_t {
+  END_OF_BLOCK_NONE,      /* End of block not reached yet */
+  END_OF_BLOCK_NORMAL,    /* End of block */
+  END_OF_BLOCK_NEXT_LOW   /* End of block; the next one starts with the
+                             pulse level set to low. This can happen
+                             if the current block ends with a pause. */
+} end_of_block_t;
+
 /* Functions needed by both tape.c and tape_block.c */
 libspectrum_error
 libspectrum_tape_pure_data_next_bit( libspectrum_tape_pure_data_block *block,
@@ -507,8 +548,8 @@ get_generalised_data_symbol( libspectrum_tape_generalised_data_block *block,
 libspectrum_error
 generalised_data_edge( libspectrum_tape_generalised_data_block *block,
                        libspectrum_tape_generalised_data_block_state *state,
-		       libspectrum_dword *tstates, int *end_of_block,
-		       int *flags );
+		       libspectrum_dword *tstates,
+		       end_of_block_t *end_of_block, int *flags );
 libspectrum_error
 libspectrum_tape_data_block_next_bit( libspectrum_tape_data_block *block,
                                     libspectrum_tape_data_block_state *state );

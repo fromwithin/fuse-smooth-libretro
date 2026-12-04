@@ -1,5 +1,5 @@
 /* periph.c: code for handling peripherals
-   Copyright (c) 2005-2016 Philip Kendall
+   Copyright (c) 2005-2017 Philip Kendall
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -22,15 +22,19 @@
 
 */
 
-#include <config.h>
+#include "config.h"
+#ifdef ENABLE_AUTOMATION
+#include "automation/automation.h"
+#endif
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger/debugger.h"
 #include "event.h"
 #include "fuse.h"
 #include "periph.h"
 #include "peripherals/if1.h"
+#include "peripherals/disk/disciple.h"
 #include "peripherals/multiface.h"
 #include "peripherals/ula.h"
 #include "rzx.h"
@@ -134,14 +138,8 @@ periph_activate_type( periph_type type, int active )
       port_register( type, ptr );
   } else {
     GSList *found;
-    while( ( found = g_slist_find_custom( ports, GINT_TO_POINTER( type ), find_by_type ) ) != NULL ) {
-      periph_port_private_t *port_private = found->data;
-      /* g_slist_remove() frees the list node, not the payload that
-         port_register() allocated for it, so the response has to go
-         separately or every deactivation leaks one per port. */
-      ports = g_slist_remove( ports, port_private );
-      libspectrum_free( port_private );
-    }
+    while( ( found = g_slist_find_custom( ports, GINT_TO_POINTER( type ), find_by_type ) ) != NULL )
+      ports = g_slist_remove( ports, found->data );
   }
 
   return 1;
@@ -329,8 +327,12 @@ readport_internal( libspectrum_word port )
     libspectrum_error error;
     libspectrum_byte value;
 
-    error = libspectrum_rzx_playback( rzx, &value );
+    error = rzx_playback_byte( &value );
     if( error ) {
+      rzx_spectaculator_cpu_hint();
+#ifdef ENABLE_AUTOMATION
+      automation_rzx_desynchronised();
+#endif
       rzx_stop_playback( 1 );
 
       /* Add a null event to mean we pick up the RZX state change in
@@ -352,7 +354,8 @@ readport_internal( libspectrum_word port )
   if( callback_info.attached != 0xff )
     callback_info.value =
       periph_merge_floating_bus( callback_info.value, callback_info.attached,
-                                 machine_current->unattached_port(port) );
+                                 machine_current->unattached_port() );
+
   /* If we're RZX recording, store this byte */
   if( rzx_recording ) rzx_store_byte( callback_info.value );
 
@@ -462,6 +465,7 @@ update_peripherals_status( void )
   update_ide_menu();
   if1_update_menu();
   multiface_status_update();
+  disciple_inhibit_update();
   specplus3_765_update_fdd();
 }
 

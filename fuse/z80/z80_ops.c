@@ -1,7 +1,7 @@
 /* z80_ops.c: Process the next opcode
-   Copyright (c) 1999-2005 Philip Kendall, Witold Filipczyk
-   Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2015 Gergely Szasz
+   Copyright (c) 1999-2018 Philip Kendall, Witold Filipczyk
+   Copyright (c) 2015-2023 Stuart Brady
+   Copyright (c) 2015-2017 Gergely Szasz
    Copyright (c) 2015 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
@@ -24,9 +24,13 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
+
+#ifdef ENABLE_AUTOMATION
+#include "automation/automation.h"
+#endif
 
 #include "debugger/debugger.h"
 #include "event.h"
@@ -46,6 +50,7 @@
 #include "peripherals/spectranet.h"
 #include "peripherals/ula.h"
 #include "peripherals/usource.h"
+#include "profile.h"
 #include "rzx.h"
 #include "settings.h"
 #include "slt.h"
@@ -140,6 +145,13 @@ z80_do_opcodes( void )
 
   while( tstates < event_next_event ) {
 
+    /* Profiler */
+    CHECK( profile, profile_active )
+
+    profile_map( PC );
+
+    END_CHECK
+
     /* If we're due an end of frame from RZX playback, generate one */
     CHECK( rzx, rzx_playback )
 
@@ -150,6 +162,16 @@ z80_do_opcodes( void )
     }
 
     END_CHECK
+
+    /* Automation conditions share this instruction-boundary observation
+       point without creating debugger state or commands. */
+#ifdef ENABLE_AUTOMATION
+    CHECK( automation, automation_active() && automation_pc_check_active() )
+
+    if( automation_check_pc( PC ) ) break;
+
+    END_CHECK
+#endif
 
     /* Check if the debugger should become active at this point */
     CHECK( debugger, debugger_mode != DEBUGGER_MODE_INACTIVE )
@@ -178,7 +200,10 @@ z80_do_opcodes( void )
 
     CHECK( plusd, plusd_available )
 
-    if( PC == 0x0008 || PC == 0x003a || PC == 0x0066 || PC == 0x028e ) {
+    /* These addresses are decoded by the +D PAL; unlike the DISCiPLE,
+       the +D does not page in at the KEY-SCAN entry point (0x028e). */
+    if( PC == 0x0008 || PC == 0x0066 ||
+        ( PC == 0x003a && !rzx_spectaculator_plusd_compat ) ) {
       plusd_page();
     }
 
@@ -196,7 +221,9 @@ z80_do_opcodes( void )
 
     CHECK( disciple, disciple_available )
 
-    if( PC == 0x0001 || PC == 0x0008 || PC == 0x0066 || PC == 0x028e ) {
+    if( PC == 0x0066 ) {
+      disciple_nmi_page();
+    } else if( PC == 0x0001 || PC == 0x0008 || PC == 0x028e ) {
       disciple_page();
     }
 

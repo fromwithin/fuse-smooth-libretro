@@ -1,5 +1,5 @@
 /* if1.c: Interface 1 handling routines
-   Copyright (c) 2004-2016 Gergely Szasz, Philip Kendall
+   Copyright (c) 2004-2019 Gergely Szasz, Philip Kendall
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -22,8 +22,7 @@
 
 */
 
-#include <config.h>
-#include <streams/file_stream.h>
+#include "config.h"
 
 #include <string.h>
 #include <errno.h>
@@ -44,7 +43,7 @@
 #include "settings.h"
 #include "utils.h"
 #include "ui/ui.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 
 #undef IF1_DEBUG_MDR
 #undef IF1_DEBUG_NET
@@ -156,11 +155,17 @@ RS232:
     every other 0x00 + 0x## are discarded
 */
 
-/* 8KB ROM */
-#define ROM_SIZE 0x2000
+/* The original ROM is 8KB, mirrored across the 16KB /ROMCS window. Some
+   replacement ROMs decode A13 and use the full 16KB window. */
+#define IF1_ROM_SIZE_8K  0x2000
+#define IF1_ROM_SIZE_16K 0x4000
 
-/* One 8KB memory chunk accessible by the Z80 when /ROMCS is low */
-static memory_page if1_memory_map_romcs[MEMORY_PAGES_IN_8K];
+static const size_t if1_rom_sizes[] = {
+  IF1_ROM_SIZE_8K, IF1_ROM_SIZE_16K
+};
+
+static memory_page if1_memory_map_romcs[MEMORY_PAGES_IN_16K];
+static size_t if1_rom_size = IF1_ROM_SIZE_8K;
 
 /* IF1 paged out ROM activated? */
 int if1_active = 0;
@@ -203,6 +208,7 @@ enum if1_port {
 static void if1_reset( int hard_reset );
 static void if1_enabled_snapshot( libspectrum_snap *snap );
 static void if1_from_snapshot( libspectrum_snap *snap );
+static void if1_snapshot_roms( libspectrum_snap *snap );
 static void if1_to_snapshot( libspectrum_snap *snap );
 
 static void if1_port_out( libspectrum_word port, libspectrum_byte val );
@@ -215,6 +221,7 @@ static module_info_t if1_module_info = {
   /* .snapshot_enabled = */ if1_enabled_snapshot,
   /* .snapshot_from = */ if1_from_snapshot,
   /* .snapshot_to = */ if1_to_snapshot,
+  /* .snapshot_roms = */ if1_snapshot_roms,
 
 };
 
@@ -345,7 +352,7 @@ if1_init( void *context )
   module_register( &if1_module_info );
 
   if1_memory_source = memory_source_register( "If1" );
-  for( i = 0; i < MEMORY_PAGES_IN_8K; i++ )
+  for( i = 0; i < MEMORY_PAGES_IN_16K; i++ )
     if1_memory_map_romcs[i].source = if1_memory_source;
 
   periph_register( PERIPH_TYPE_INTERFACE1, &if1_periph );
@@ -400,10 +407,10 @@ if1_reset( int hard_reset GCC_UNUSED )
   }
 
   /* Check for an Interface 1 ROM */
-  if( machine_load_rom_bank( if1_memory_map_romcs, 0,
-			     settings_current.rom_interface_1,
-			     settings_default.rom_interface_1,
-			     ROM_SIZE ) ) {
+  if( machine_load_rom_bank_with_sizes(
+        if1_memory_map_romcs, 0, settings_current.rom_interface_1,
+        settings_default.rom_interface_1, if1_rom_sizes,
+        ARRAY_SIZE( if1_rom_sizes ), &if1_rom_size ) ) {
     settings_current.interface1 = 0;
     periph_activate_type( PERIPH_TYPE_INTERFACE1, 0 );
 
@@ -457,8 +464,12 @@ if1_memory_map( void )
 {
   if( !if1_active ) return;
 
-  memory_map_romcs_8k( 0x0000, if1_memory_map_romcs );
-  memory_map_romcs_8k( 0x2000, if1_memory_map_romcs );
+  if( if1_rom_size == IF1_ROM_SIZE_16K ) {
+    memory_map_romcs_full( if1_memory_map_romcs );
+  } else {
+    memory_map_romcs_8k( 0x0000, if1_memory_map_romcs );
+    memory_map_romcs_8k( 0x2000, if1_memory_map_romcs );
+  }
 }
 
 static void
@@ -468,18 +479,29 @@ if1_enabled_snapshot( libspectrum_snap *snap )
 }
 
 static void
-if1_from_snapshot( libspectrum_snap *snap )
+if1_snapshot_roms( libspectrum_snap *snap )
 {
   if( !libspectrum_snap_interface1_active( snap ) ) return;
 
   if( libspectrum_snap_interface1_custom_rom( snap ) &&
-      libspectrum_snap_interface1_rom( snap, 0 ) &&
-      libspectrum_snap_interface1_rom_length( snap, 0 ) >= ROM_SIZE &&
-      machine_load_rom_bank_from_buffer(
-                             if1_memory_map_romcs, 0,
-                             libspectrum_snap_interface1_rom( snap, 0 ),
-                             ROM_SIZE, 1 ) )
-    return;
+      libspectrum_snap_interface1_rom( snap, 0 ) ) {
+    size_t length = libspectrum_snap_interface1_rom_length( snap, 0 );
+
+    if( length != IF1_ROM_SIZE_8K && length != IF1_ROM_SIZE_16K ) return;
+
+    if( machine_load_rom_bank_from_snapshot(
+          if1_memory_map_romcs, 0,
+          libspectrum_snap_interface1_rom( snap, 0 ), length, 1 ) )
+      return;
+
+    if1_rom_size = length;
+  }
+}
+
+static void
+if1_from_snapshot( libspectrum_snap *snap )
+{
+  if( !libspectrum_snap_interface1_active( snap ) ) return;
 
   if( libspectrum_snap_interface1_paged( snap ) ) {
     if1_page();
@@ -502,11 +524,11 @@ if1_to_snapshot( libspectrum_snap *snap )
 
   if( if1_memory_map_romcs[0].save_to_snapshot ) {
     libspectrum_snap_set_interface1_custom_rom( snap, 1 );
-    libspectrum_snap_set_interface1_rom_length( snap, 0, ROM_SIZE );
+    libspectrum_snap_set_interface1_rom_length( snap, 0, if1_rom_size );
 
-    buffer = libspectrum_new( libspectrum_byte, ROM_SIZE );
+    buffer = libspectrum_new( libspectrum_byte, if1_rom_size );
 
-    for( i = 0; i < MEMORY_PAGES_IN_8K; i++ )
+    for( i = 0; i < if1_rom_size / MEMORY_PAGE_SIZE; i++ )
       memcpy( buffer + i * MEMORY_PAGE_SIZE,
               if1_memory_map_romcs[ i ].page, MEMORY_PAGE_SIZE );
 
@@ -646,7 +668,7 @@ port_ctr_in( void )
      software in Interface 1 */
   if( if1_ula.busy == 0 )
     ret &= 0xef;	/* %11101111 */
-  /*    filestream_printf( stderr, "Read CTR ( %%%d%d%d%d%d%d%d%d ).\n", 
+  /*    fprintf( stderr, "Read CTR ( %%%d%d%d%d%d%d%d%d ).\n", 
 	!!(ret & 128), !!(ret & 64), !!(ret & 32), !!(ret & 16),
 	!!(ret & 8), !!(ret & 4), !!(ret & 2), !!(ret & 1)); */
   microdrives_restart();
@@ -750,7 +772,7 @@ no_rs232_in:
       if1_ula.net_state++;
       if1_ula.net = 0;
 #ifdef IF1_DEBUG_NET
-      filestream_printf( stderr, "NET-STAT(%03d)? We send 0!\n", if1_ula.net_state );
+      fprintf( stderr, "NET-STAT(%03d)? We send 0!\n", if1_ula.net_state );
 #endif
     } else if( if1_ula.net_state == 0x0100 ) { /* probably waiting for input */
       if( read( if1_ula.fd_net, &if1_ula.net_data, 1 ) == 1 ) {
@@ -769,7 +791,7 @@ no_rs232_in:
       if1_ula.net = 0;
       if1_ula.net_state = 0;	/* OK, we starting a new byte... */
 #ifdef IF1_DEBUG_NET
-      filestream_printf( stderr, "NET-STAT(%03d)? Get a byte!\n", if1_ula.net_state );
+      fprintf( stderr, "NET-STAT(%03d)? Get a byte!\n", if1_ula.net_state );
 #endif
     }
   }
@@ -813,7 +835,7 @@ port_mdr_out( libspectrum_byte val )
  
     if( mdr->motor_on && mdr->inserted ) {
 #ifdef IF1_DEBUG_MDR
-      filestream_printf(stderr, "#%05d  %03d(%03d): 0x%02x\n",
+      fprintf(stderr, "#%05d  %03d(%03d): 0x%02x\n",
     			mdr->head_pos, mdr->transfered, mdr->max_bytes, val );
 #endif
       block = mdr->head_pos / 543 + ( mdr->max_bytes == 15 ? 0 : 256 );
@@ -913,7 +935,7 @@ port_ctr_out( libspectrum_byte val )
   if1_ula.cts = val;
     
 #ifdef IF1_DEBUG_NET
-  filestream_printf( stderr, "Set CTS to %d, set WAIT to %d and COMMS_DATA to %d\n",
+  fprintf( stderr, "Set CTS to %d, set WAIT to %d and COMMS_DATA to %d\n",
 	   if1_ula.cts, if1_ula.wait, if1_ula.comms_data );
 #endif
 
@@ -985,7 +1007,7 @@ port_net_out( libspectrum_byte val )
       fsync( if1_ula.fd_net );
 #endif /* #ifdef HAVE_FSYNC */
 #ifdef IF1_DEBUG_NET
-      filestream_printf( stderr, "Send SinclairNET: %d\n", if1_ula.net );
+      fprintf( stderr, "Send SinclairNET: %d\n", if1_ula.net );
 #endif
     } else { /* if( if1_ula.s_net_mode == 0 )  if we out byte by byte, do it */
       if( if1_ula.net_state >= 0x0200 && if1_ula.net_state < 0x0208 ) {
@@ -1003,7 +1025,7 @@ port_net_out( libspectrum_byte val )
         fsync( if1_ula.fd_net );
 #endif /* #ifdef HAVE_FSYNC */
 #ifdef IF1_DEBUG_NET
-	filestream_printf( stderr, "SC-OUT send network number: %d\n",
+	fprintf( stderr, "SC-OUT send network number: %d\n",
 	                                   if1_ula.net_data ^ 0xff );
 #endif
       } else if( if1_ula.net_state > 192 && if1_ula.net_state < 0x0200 && 
@@ -1022,7 +1044,7 @@ static void
 if1_port_out( libspectrum_word port GCC_UNUSED, libspectrum_byte val )
 {
 #ifdef IF1_DEBUG_NET_1
-  filestream_printf( stderr, "In if1_port_out( %%%d%d%d%d%d%d%d%d => 0x%04x ).\n", 
+  fprintf( stderr, "In if1_port_out( %%%d%d%d%d%d%d%d%d => 0x%04x ).\n", 
 	!!(val & 128), !!(val & 64), !!(val & 32), !!(val & 16),
 	!!(val & 8), !!(val & 4), !!(val & 2), !!(val & 1), port);
 #endif
@@ -1108,8 +1130,9 @@ if1_mdr_new( microdrive_t *mdr )
 
 }
 
-int
-if1_mdr_insert( int which, const char *filename )
+static int
+if1_mdr_insert_internal( int which, const char *filename,
+                         const utils_file *file )
 {
   microdrive_t *mdr;
   int m, i;
@@ -1149,19 +1172,27 @@ if1_mdr_insert( int which, const char *filename )
     return 0;
   }
 
-  if( utils_read_file( filename, &mdr->file ) ) {
-    ui_error( UI_ERROR_ERROR, "Failed to open cartridge image" );
-    return 1;
-  }
+  if( file ) {
+    if( libspectrum_microdrive_mdr_read( mdr->cartridge, file->buffer,
+                                         file->length ) ) {
+      ui_error( UI_ERROR_ERROR, "Failed to open cartridge image" );
+      return 1;
+    }
+  } else {
+    if( utils_read_file( filename, &mdr->file ) ) {
+      ui_error( UI_ERROR_ERROR, "Failed to open cartridge image" );
+      return 1;
+    }
 
-  if( libspectrum_microdrive_mdr_read( mdr->cartridge, mdr->file.buffer,
-				       mdr->file.length ) ) {
+    if( libspectrum_microdrive_mdr_read( mdr->cartridge, mdr->file.buffer,
+                                         mdr->file.length ) ) {
+      utils_close_file( &mdr->file );
+      ui_error( UI_ERROR_ERROR, "Failed to open cartridge image" );
+      return 1;
+    }
+
     utils_close_file( &mdr->file );
-    ui_error( UI_ERROR_ERROR, "Failed to open cartridge image" );
-    return 1;
   }
-
-  utils_close_file( &mdr->file );
 
   mdr->inserted = 1;
   mdr->modified = 0;
@@ -1174,6 +1205,19 @@ if1_mdr_insert( int which, const char *filename )
   update_menu( UMENU_MDRV1 + which );
 
   return 0;
+}
+
+int
+if1_mdr_insert( int which, const char *filename )
+{
+  return if1_mdr_insert_internal( which, filename, NULL );
+}
+
+int
+if1_mdr_insert_loaded( int which, const utils_file *file )
+{
+  if( !file || !file->filename || !file->buffer ) return 1;
+  return if1_mdr_insert_internal( which, file->filename, file );
 }
 
 int
@@ -1265,7 +1309,7 @@ if1_mdr_write( int which, const char *filename )
 void
 if1_plug( const char *filename, int what )
 {
-#if defined(WIN32) || defined(__PS3__)
+#ifdef WIN32
   ui_error( UI_ERROR_ERROR, "Not yet implemented on Win32" );
   return; 
 #else
@@ -1275,15 +1319,6 @@ if1_plug( const char *filename, int what )
   case 1:
     if( if1_ula.fd_r >= 0 )
       close( if1_ula.fd_r );
-    /* Deliberately not libretro VFS. These are the Interface 1 RS-232 and
-       SpeccyNet endpoints: on a host they are normally serial devices or
-       FIFOs rather than regular files, and the code below depends on
-       O_NONBLOCK semantics - read() returning 0 when no byte is ready.
-       libretro's VFS models regular files, has no non-blocking mode and no
-       character-device support, so routing these through filestream_* would
-       change behaviour rather than preserve it. Nothing in the core's
-       option set can populate settings_current.rs232_rx/tx, so this path is
-       unreachable in the libretro build in any case. */
     fd = if1_ula.fd_r = open( filename, O_RDWR | O_NONBLOCK );
     if( fcntl( fd, F_SETFL, O_RDONLY | O_NONBLOCK ) )
       ui_error( UI_ERROR_ERROR, "Cannot set O_RDONLY on '%s': %s",
@@ -1352,6 +1387,10 @@ if1_unplug( int what )
 int
 if1_unittest( void )
 {
+  static char rom_filename[] = "roms/if1-1.rom";
+  libspectrum_snap *snap;
+  libspectrum_byte *rom;
+  char *saved_rom = settings_current.rom_interface_1;
   int r = 0;
 
   if1_page();
@@ -1363,6 +1402,63 @@ if1_unittest( void )
   r += unittests_assert_16k_ram_page( 0xc000, 0 );
 
   if1_unpage();
+
+  settings_current.rom_interface_1 = rom_filename;
+
+  snap = libspectrum_snap_alloc();
+  if( !snap ) {
+    settings_current.rom_interface_1 = saved_rom;
+    return r + 1;
+  }
+
+  rom = libspectrum_new( libspectrum_byte, IF1_ROM_SIZE_8K );
+  memset( rom, 0xa5, IF1_ROM_SIZE_8K );
+  libspectrum_snap_set_interface1_active( snap, 1 );
+  libspectrum_snap_set_interface1_custom_rom( snap, 1 );
+  libspectrum_snap_set_interface1_rom_length( snap, 0, IF1_ROM_SIZE_8K );
+  libspectrum_snap_set_interface1_rom( snap, 0, rom );
+  if1_snapshot_roms( snap );
+  if1_from_snapshot( snap );
+
+  if( machine_reset( 0 ) || if1_memory_map_romcs[ 0 ].page[ 0 ] != 0xa5 )
+    r++;
+
+  if1_page();
+  if( readbyte_internal( 0x0000 ) != 0xa5 ||
+      readbyte_internal( 0x2000 ) != 0xa5 )
+    r++;
+  if1_unpage();
+
+  if( libspectrum_snap_free( snap ) ) r++;
+
+  snap = libspectrum_snap_alloc();
+  if( !snap ) {
+    settings_current.rom_interface_1 = saved_rom;
+    return r + 1;
+  }
+
+  rom = libspectrum_new( libspectrum_byte, IF1_ROM_SIZE_16K );
+  memset( rom, 0xa5, IF1_ROM_SIZE_8K );
+  memset( rom + IF1_ROM_SIZE_8K, 0x5a, IF1_ROM_SIZE_8K );
+  libspectrum_snap_set_interface1_active( snap, 1 );
+  libspectrum_snap_set_interface1_custom_rom( snap, 1 );
+  libspectrum_snap_set_interface1_rom_length( snap, 0, IF1_ROM_SIZE_16K );
+  libspectrum_snap_set_interface1_rom( snap, 0, rom );
+  if1_snapshot_roms( snap );
+  if1_from_snapshot( snap );
+
+  if( machine_reset( 0 ) ) r++;
+
+  if1_page();
+  r += unittests_assert_16k_page( 0x0000, if1_memory_source, 0 );
+  if( readbyte_internal( 0x0000 ) != 0xa5 ||
+      readbyte_internal( 0x2000 ) != 0x5a )
+    r++;
+  if1_unpage();
+
+  if( libspectrum_snap_free( snap ) ) r++;
+
+  settings_current.rom_interface_1 = saved_rom;
 
   r += unittests_paging_test_48( 2 );
 

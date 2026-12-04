@@ -1,5 +1,5 @@
 /* tc2068.h: Timex TC2068 specific routines
-   Copyright (c) 2004,2015 Fredrick Meunier
+   Copyright (c) 2004,2015-2021 Fredrick Meunier
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -25,13 +25,13 @@
 #ifndef FUSE_TS2068_H
 #define FUSE_TS2068_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "machine.h"
 
 int tc2068_init( fuse_machine_info *machine );
 void tc2068_tc2048_common_display_setup( void );
-void tc2068_tc2048_common_reset( void );
+void tc2068_tc2048_common_reset( int hard_reset );
 
 libspectrum_byte tc2068_ay_registerport_read( libspectrum_word port,
                                               libspectrum_byte *attached );

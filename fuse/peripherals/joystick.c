@@ -22,9 +22,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "fuse.h"
 #include "infrastructure/startup_manager.h"
@@ -84,12 +84,13 @@ const char *joystick_connection[ JOYSTICK_CONN_COUNT ] = {
   "Joystick 2",
 };
 
+static void joystick_reset( int hard_reset );
 static void joystick_enabled_snapshot( libspectrum_snap *snap );
 static void joystick_to_snapshot( libspectrum_snap *snap );
 
 static module_info_t joystick_module_info = {
 
-  /* .reset = */ NULL,
+  /* .reset = */ joystick_reset,
   /* .romcs = */ NULL,
   /* .snapshot_enabled = */ joystick_enabled_snapshot,
   /* .snapshot_from = */ NULL,
@@ -123,12 +124,18 @@ static const periph_t kempston_loose_periph = {
 
 /* Init/shutdown functions. Errors aren't important here */
 
-int
+static void
+joystick_reset( int hard_reset GCC_UNUSED )
+{
+  kempston_value = timex1_value = timex2_value = 0x00;
+  fuller_value = 0xff;
+}
+
+static int
 joystick_init( void *context )
 {
   joysticks_supported = ui_joystick_init();
-  kempston_value = timex1_value = timex2_value = 0x00;
-  fuller_value = 0xff;
+  joystick_reset( 0 );
 
   module_register( &joystick_module_info );
   periph_register( PERIPH_TYPE_KEMPSTON, &kempston_strict_periph );
@@ -137,7 +144,7 @@ joystick_init( void *context )
   return 0;
 }
 
-void
+static void
 joystick_end( void )
 {
   ui_joystick_end();
@@ -152,7 +159,7 @@ joystick_register_startup( void )
   };
   startup_manager_register( STARTUP_MANAGER_MODULE_JOYSTICK, dependencies,
                             ARRAY_SIZE( dependencies ), joystick_init,
-                            NULL, joystick_end );
+                            joystick_end, NULL );
 }
 
 int
@@ -296,6 +303,8 @@ joystick_enabled_snapshot( libspectrum_snap *snap )
     }
 
     if( settings_current.joystick_keyboard_output != fuse_type &&
+        settings_current.joystick_1_output != fuse_type &&
+        settings_current.joystick_2_output != fuse_type &&
         !rzx_playback ) {
       switch( ui_confirm_joystick( libspectrum_snap_joystick_list(snap,i),
                                    libspectrum_snap_joystick_inputs(snap,i)) ) {
@@ -313,13 +322,11 @@ joystick_enabled_snapshot( libspectrum_snap *snap )
       }
     }
 
-    /* Enable our Kempston emulation whatever joystick the snap was
-       configured for, in case the snap was reading from the joystick, to
-       prevent things going haywire. (Upstream Fuse only does this when the
-       snap's joystick really is a Kempston; this core has always done it
-       unconditionally, since the frontend's port wiring, not the snapshot,
-       decides what the user is actually holding.) */
-    settings_current.joy_kempston = 1;
+    /* If the snap was configured for a Kempston joystick, enable
+       our Kempston emulation in case the snap was reading from
+       the joystick to prevent things going haywire */
+    if( fuse_type == JOYSTICK_TYPE_KEMPSTON )
+      settings_current.joy_kempston = 1;
   }
 }
 

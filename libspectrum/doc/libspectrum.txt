@@ -1,4 +1,4 @@
-libspectrum 1.5.0
+libspectrum 1.8.0
 =================
 
 libspectrum is a fairly simple library designed to make the handling
@@ -7,8 +7,8 @@ handles:
 
 * Snapshots: .z80, .szx, .sna (all read/write), .zxs, .sp., .snp and
   +D snapshots (read only).
-* Tape images: .tzx, .tap, .spc, .sta and .ltp (read/write) and
-  .pzx, Warajevo .tap, Z80Em and CSW version 1 (read only). 
+* Tape images: .tzx, .tap, .spc, .sta, .ltp and .pzx (read/write); CSW v1/v2
+  (read) and v2 (write); Warajevo .tap, Z80Em and WAV audio (read only).
 * Input recordings: .rzx (read/write).
 * Disk images: .dsk (both plain and extended), .d40, .d80, .fdi, .img, .mgt,
   .opd, .sad, .scl, .td0, .trd and .udi (identification only).
@@ -43,8 +43,33 @@ LIBSPECTRUM_SUPPORTS_ZLIB_COMPRESSION will be defined and non-zero. If
 the library does not support zlib compression, then the constant will
 not be defined.
 
-Bzip2 compression is similarly covered by LIBSPECTRUM_SUPPORTS_BZ2_COMPRESSION
-and WAV file support is covered by LIBSPECTRUM_SUPPORTS_AUDIOFILE.
+Bzip2 compression is similarly covered by LIBSPECTRUM_SUPPORTS_BZ2_COMPRESSION.
+
+WAV file input is always supported. LIBSPECTRUM_SUPPORTS_WAV is defined
+and non-zero in every build.
+LIBSPECTRUM_SUPPORTS_AUDIOFILE is a deprecated compatibility alias;
+use LIBSPECTRUM_SUPPORTS_WAV.
+
+Compression helpers
+===================
+
+libspectrum_error
+libspectrum_zlib_inflate( const libspectrum_byte *gzptr, size_t gzlength,
+                          libspectrum_byte **outptr, size_t *outlength )
+
+Inflate the zlib-compressed data in `gzptr' and return the uncompressed
+buffer and length in `*outptr' and `*outlength'. The returned buffer is
+allocated by libspectrum and should be released with `libspectrum_free'
+when it is no longer needed.
+
+libspectrum_error
+libspectrum_zlib_compress( const libspectrum_byte *data, size_t length,
+                           libspectrum_byte **gzptr, size_t *gzlength )
+
+Compress the `length' bytes at `data' with zlib and return the compressed
+buffer and length in `*gzptr' and `*gzlength'. The returned buffer is
+allocated by libspectrum and should be released with `libspectrum_free'
+when it is no longer needed.
 
 Defined types
 =============
@@ -69,6 +94,11 @@ This routine must be called before any other libspectrum routines,
 other than `libspectrum_version', `libspectrum_check_version' and
 `libspectrum_mem_set_vtable' to initialise the library. If it isn't
 called, undefined behaviour may result.
+
+void libspectrum_end( void )
+
+Release any global resources allocated by libspectrum. This should be
+called once the calling program has finished using the library.
 
 const char *libspectrum_version( void )
 
@@ -116,6 +146,27 @@ Note that libspectrum will ensure that the memory allocators are still
 strong, and will abort the program if any of the allocators returns
 NULL.
 
+void* libspectrum_malloc( size_t size )
+void* libspectrum_malloc_n( size_t nmemb, size_t size )
+void* libspectrum_malloc0_n( size_t nmemb, size_t size )
+void* libspectrum_realloc( void *ptr, size_t size )
+void* libspectrum_realloc_n( void *ptr, size_t nmemb, size_t size )
+void libspectrum_free( void *ptr )
+
+These are libspectrum's strong memory allocation wrappers. They use the
+currently configured allocation vtable, and will abort the program if an
+allocation fails rather than returning NULL. `libspectrum_malloc0_n'
+returns zeroed memory.
+
+#define libspectrum_new( type, count )
+#define libspectrum_new0( type, count )
+#define libspectrum_renew( type, mem, count )
+
+These convenience macros wrap `libspectrum_malloc_n',
+`libspectrum_malloc0_n' and `libspectrum_realloc_n' respectively while
+also casting the result to `type *'. `libspectrum_new0' returns zeroed
+memory.
+
 Error handling
 ==============
 
@@ -134,6 +185,9 @@ LIBSPECTRUM_ERROR_SLT		Ugly kludge used to indicate that a .z80
 				file contains .slt data
 LIBSPECTRUM_ERROR_INVALID	An invalid parameter was supplied to a
 				function
+LIBSPECTRUM_ERROR_MISSING_ZLIB	zlib support is unavailable or disabled
+LIBSPECTRUM_ERROR_LIMIT		A resource limit was exceeded while
+				processing the file
 LIBSPECTRUM_ERROR_LOGIC		An internal logic error has occurred;
 				should never be seen
 
@@ -154,10 +208,34 @@ the message to stderr, prefixed with "libspectrum error: " and ending
 with a newline.  (Additionally, it will call abort() if the error was of
 type LIBSPECTRUM_ERROR_LOGIC, but that shouldn't happen...)
 
+libspectrum_error
+libspectrum_default_error_function( libspectrum_error error,
+                                    const char *format, va_list ap )
+
+The default implementation of `libspectrum_error_function'. Most callers
+will not need to invoke this directly, but it can be useful from a custom
+error handler which wants to preserve the standard formatting.
+
 General functions
 =================
 
 Functions which don't relate directly to one file type or another.
+
+libspectrum_error
+libspectrum_zx_string_to_utf8( char *buffer, size_t length,
+                               const libspectrum_byte *src, size_t src_length )
+
+Convert a ZX Spectrum encoded string to UTF-8 in caller-provided `buffer'.
+Trailing spaces are stripped. Printable ASCII characters are copied as
+is except for `\\', which is escaped as `\\\\'. Spectrum-specific
+characters are converted to readable UTF-8 or textual equivalents:
+`^' becomes an up-arrow, '`' becomes a pound sign, character 127 becomes
+copyright, graphics characters become Unicode block elements, user-defined
+graphics become `\\a' to `\\s', and keyword tokens expand to
+their BASIC text. `buffer' must have room for at least nine times
+`src_length', plus one byte for the terminating NUL; the extra space allows
+for expanded BASIC keyword tokens. `LIBSPECTRUM_ERROR_INVALID' is returned
+if an argument is invalid or `buffer' is too short.
 
 Machine types and capabilities
 ------------------------------
@@ -197,9 +275,8 @@ The `libspectrum_machine_capabilities' function:
 
 int libspectrum_machine_capabilities( libspectrum_machine type )
 
-will tell you which features (above and beyond those found on the base
-48K machine) a given `libspectrum_machine' has. It returns a bitwise OR
-of the following constants:
+will tell you which features a given `libspectrum_machine' has. It
+returns a bitwise OR of the following constants:
 
 LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY
   This machine has 128K of memory accessible as on the 128K machine.
@@ -207,6 +284,10 @@ LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY
 LIBSPECTRUM_MACHINE_CAPABILITY_AY
   This machine has an AY-3-8912 sound chip (as in the 128K and later
   machines).
+
+LIBSPECTRUM_MACHINE_CAPABILITY_BEEPER
+  This machine has a one-bit beeper, as found on the Spectrum 16K/48K
+  and Timex TC2048/TC2068/TS2068, but not the Spectrum 128K.
 
 LIBSPECTRUM_MACHINE_CAPABILITY_EVEN_M1
   Processor M1 cycles on this machine always start on even tstate
@@ -269,7 +350,10 @@ libspectrum_identify_file_raw( libspectrum_id_t *type, const char *filename,
 
 `filename' should be the name of the file to be identified, or NULL if
 it is unknown. `buffer' and `length' are the contents and length of the
-file respectively.
+file respectively. The buffer may contain only the beginning of the file;
+64 bytes are sufficient for all currently defined signatures. This routine
+does not decompress compressed input, making it suitable for identifying a
+file before deciding whether its complete contents need to be read.
 
 The type of file will be returned in the `type' parameter, and can take
 the following values:
@@ -312,6 +396,7 @@ LIBSPECTRUM_ID_SNAPSHOT_SP      A .sp snapshot
 LIBSPECTRUM_ID_SNAPSHOT_SZX     A .szx snapshot (as used by Spectaculator)
 LIBSPECTRUM_ID_SNAPSHOT_Z80	A .z80 snapshot
 LIBSPECTRUM_ID_SNAPSHOT_ZXS	A .zxs snapshot (as used by zx32)
+LIBSPECTRUM_ID_SNAPSHOT_DSNAP   A .S snapshot (as used by D40/D80)
 
 LIBSPECTRUM_ID_TAPE_CSW		A .csw tape image
 LIBSPECTRUM_ID_TAPE_TAP		A `normal' (Z80-style) .tap tape image
@@ -342,7 +427,11 @@ libspectrum_error
 libspectrum_identify_file( libspectrum_id_t *type, const char *filename,
 			   const unsigned char *buffer, size_t length )
 
-The parameters are the same as for `libspectrum_identify_file_raw'.
+The parameters are the same as for `libspectrum_identify_file_raw'. Unlike
+the raw function, this routine transparently decompresses compressed input
+before identifying it. Decompressed wrapper files are limited to 64 MiB;
+LIBSPECTRUM_ERROR_LIMIT is returned if the expanded data would exceed that
+limit.
 
 What in many cases may be more useful than the specific type of the
 file is whether the file is a snapshot, a tape image or whatever. This
@@ -380,7 +469,130 @@ libspectrum_identify_file_with_class(
 
 simply combines the calls to `libspectrum_identify_file' and
 `libspectrum_identify_class', returning the file type in `*type' and
-the file class in `*class'.
+the file class in `*class'. It therefore also transparently decompresses
+compressed input and applies the 64 MiB expanded-size limit described
+above. The decompressed data used during identification is discarded; callers
+which need to retain data matching the returned type and class should use the
+loaded file API below.
+
+Loaded files
+------------
+
+`libspectrum_file' represents a file ready for dispatch to a format reader. Its
+filename, data, length, type and class describe the same file layer. Opening or
+supplying data identifies the file and recursively removes compression wrappers;
+there is no public intermediate "loaded but unresolved" state. Resolution is
+limited to 32 compression layers, and each decompression operation is subject to
+the 64 MiB expanded-size limit described above.
+
+The structure is public so it can be embedded or stack-allocated, but callers
+should initialise and clear it with:
+
+void libspectrum_file_init( libspectrum_file *file )
+void libspectrum_file_clear( libspectrum_file *file )
+
+An initialised file has no name or data and has type and class UNKNOWN. `clear'
+frees all resources owned by the object and restores that empty state. The
+heap-allocation convenience functions are:
+
+libspectrum_file* libspectrum_file_alloc( void )
+void libspectrum_file_free( libspectrum_file *file )
+
+`libspectrum_file_free' accepts NULL. Do not call it for an object allocated on
+the stack; use `libspectrum_file_clear' instead.
+
+libspectrum_error
+libspectrum_file_open( libspectrum_file *file, const char *filename )
+
+Open a filesystem path and prepare the file for dispatch. Ordinary Spectrum
+files are read into an owned buffer, identified and recursively decompressed.
+HDF hard disk images identified by their signature remain path-backed so that a
+potentially large image is not read into memory. A successful call replaces any
+previous contents of `file'; a failed call leaves its previous contents intact.
+
+Data already held by an application can be supplied with either of these calls:
+
+libspectrum_error
+libspectrum_file_read_data( libspectrum_file *file, const char *filename,
+                            const libspectrum_byte *buffer, size_t length )
+
+libspectrum_error
+libspectrum_file_take_data( libspectrum_file *file, const char *filename,
+                            libspectrum_byte *buffer, size_t length )
+
+`read_data' copies the input. The caller continues to own `buffer' and may alter
+or free it after the call. `take_data' takes ownership of a buffer allocated
+compatibly with `libspectrum_free', whether the operation succeeds or fails.
+Both functions copy `filename', which may be NULL, then identify and recursively
+decompress the data. On success they replace the previous contents of `file';
+on failure those previous contents remain intact.
+
+The resolved properties are available through:
+
+const char *libspectrum_file_name( const libspectrum_file *file )
+const libspectrum_byte *libspectrum_file_data( const libspectrum_file *file )
+size_t libspectrum_file_size( const libspectrum_file *file )
+libspectrum_id_t libspectrum_file_type( const libspectrum_file *file )
+libspectrum_class_t libspectrum_file_class( const libspectrum_file *file )
+libspectrum_file_storage
+libspectrum_file_get_storage( const libspectrum_file *file )
+
+The name and data returned by the accessors are borrowed from the object and
+remain valid until it is cleared, freed or successfully replaced. Storage is one
+of LIBSPECTRUM_FILE_STORAGE_NONE, LIBSPECTRUM_FILE_STORAGE_PATH or
+LIBSPECTRUM_FILE_STORAGE_BUFFER. A path-backed HDF has no data buffer and a size
+of zero; consumers should use its filename. Buffer-backed files own their data.
+Compression suffixes are removed from the resolved filename where the relevant
+compression format supports doing so.
+
+Buffer helpers
+--------------
+
+`libspectrum_buffer' is an opaque growable byte buffer used by parts of
+the library and also exposed for callers that need the same append-style
+serialisation support.
+
+libspectrum_buffer* libspectrum_buffer_alloc( void )
+void libspectrum_buffer_reallocate( libspectrum_buffer *buffer, size_t new_size )
+void libspectrum_buffer_free( libspectrum_buffer *buffer )
+
+Allocate, resize or free a buffer. Newly allocated buffers start empty.
+
+int libspectrum_buffer_is_empty( const libspectrum_buffer *buffer )
+int libspectrum_buffer_is_not_empty( const libspectrum_buffer *buffer )
+
+Return whether the buffer currently contains any data.
+
+void libspectrum_buffer_write_byte( libspectrum_buffer *buffer,
+                                    libspectrum_byte data )
+void libspectrum_buffer_write_word( libspectrum_buffer *buffer,
+                                    libspectrum_word data )
+void libspectrum_buffer_write_dword( libspectrum_buffer *buffer,
+                                     libspectrum_dword data )
+void libspectrum_buffer_write_buffer( libspectrum_buffer *dest,
+                                      const libspectrum_buffer *src )
+void libspectrum_buffer_write( libspectrum_buffer *buffer, const void *data,
+                               size_t size )
+void libspectrum_buffer_set( libspectrum_buffer *buffer,
+                             libspectrum_byte value, size_t size )
+
+Append a byte, word, dword, another buffer, arbitrary data or repeated
+bytes to `buffer'. The word and dword helpers serialise values in little-
+endian form.
+
+size_t libspectrum_buffer_get_data_size( const libspectrum_buffer *buffer )
+libspectrum_byte* libspectrum_buffer_get_data( const libspectrum_buffer *buffer )
+void libspectrum_buffer_clear( libspectrum_buffer *buffer )
+
+Return the number of bytes currently stored in `buffer', access its data,
+or reset it to the empty state.
+
+void libspectrum_buffer_append( libspectrum_byte **buffer, size_t *length,
+                                libspectrum_byte **ptr,
+                                const libspectrum_buffer *src )
+
+Append the contents of `src' to the raw output buffer identified by
+`buffer', `length' and `ptr', growing that buffer if needed.
 
 Machine timings
 ---------------
@@ -467,10 +679,21 @@ Free the memory used by a `libspectrum_creator' structure.
 libspectrum_error
 libspectrum_creator_set_program( libspectrum_creator *creator,
 				 const char *program )
-const libspectrum_byte*
-libspectrum_creator_program( libspectrum_creator *creator )
+const char*
+libspectrum_creator_program( const libspectrum_creator *creator )
 
-Set and retrieve the name of the program which created this file.
+Set and retrieve the creator's program name as NUL-terminated UTF-8.
+The setter replaces malformed sequences with `?' and retains at most
+31 bytes without splitting a UTF-8 character.
+
+SZX creator names are written as UTF-8 in their zero-padded 32-byte field.
+This is libspectrum's convention; the SZX specification does not define a
+character set. The snapshot reader does not expose SZX creator metadata.
+RZX specifies ASCII: output names are transliterated where iconv supports
+it, otherwise substituted with `?', then limited to the 20-byte field and
+zero-padded. RZX input names retain ASCII, replacing non-ASCII bytes with
+`?'. These conversions do not change the caller's creator object. Creator
+custom data remains binary and is not converted.
 
 libspectrum_error libspectrum_creator_set_major( libspectrum_creator *creator,
 						 libspectrum_word major )
@@ -728,6 +951,9 @@ The available properties (along with their types) are:
 * libspectrum_byte* usource_rom[1]
 * size_t usource_rom_length[1]
 
+* int uspeech_active
+* int uspeech_paged
+
 * int disciple_active
 * int disciple_paged
 * int disciple_inhibit_button
@@ -834,6 +1060,11 @@ be are:
   LIBSPECTRUM_JOYSTICK_TIMEX_2		Timex joystick 2
   LIBSPECTRUM_JOYSTICK_FULLER		Fuller joystick
 
+  const char* libspectrum_joystick_name( libspectrum_joystick type )
+
+  Return a statically allocated string containing the name of the
+  joystick type, or "unknown" if it is not recognised.
+
   The joystick input values can be any of:
 
   LIBSPECTRUM_JOYSTICK_INPUT_NONE	Not connected
@@ -897,7 +1128,7 @@ snapshot to specify the creator of the file. This can be NULL, in
 which case no information will be written. Currently, only the .szx
 format will make any use of this information.
 
-The only formats for which serialisation is supported are .sna, .szx
+The only formats for which serialisation is supported are .sna, .szx, .s
 and .z80.
 
 Tape functions
@@ -934,8 +1165,8 @@ is `LIBSPECTRUM_ID_UNKNOWN', guess the file format via
 `libspectrum_identify_file'; `filename' is generally used only to help
 with the identification process and can be set to NULL (or anything
 else) if `type' is not `LIBSPECTRUM_ID_UNKNOWN' unless the tape is a
-WAV file where the underlying audiofile library will reread the
-file and will not use the buffer. Tape images compressed with
+WAV file, where the selected audio backend reads the file by filename
+rather than using the buffer. Tape images compressed with
 bzip2 or gzip will be automatically and transparently decompressed.
 
 libspectrum_error
@@ -947,39 +1178,189 @@ into `*buffer'. On entry, '*buffer' is assumed to be allocated
 '*length' bytes, and will grow if necessary; if '*length' is zero,
 '*buffer' can be uninitialised on entry.
 
-libspectrum_error libspectrum_tape_get_next_edge( libspectrum_dword *tstates,
-						  int *flags,
-						  libspectrum_tape *tape )
+PZX output (LIBSPECTRUM_ID_TAPE_PZX) writes PZX version 1.0. It supports
+PULSE_SEQUENCE, DATA_BLOCK, PAUSE, STOP48, COMMENT (as BRWS), ARCHIVE_INFO
+(as PZXT) and CONCAT blocks, and converts ROM, TURBO, PURE_DATA, PURE_TONE,
+PULSES, RAW_DATA, RLE_PULSE, TZX_CSW and GENERALISED_DATA blocks.
+MESSAGE, HARDWARE and CUSTOM blocks are omitted, including message timing
+and all custom identifiers and payloads. They remain unchanged in the source
+tape but cannot be recovered from the PZX output. Omitted blocks still count
+in source jump offsets.
+SET_SIGNAL_LEVEL affects subsequent conversion without emitting a chunk.
+Paired, non-nested groups become BRWS points at their starts; ends are omitted.
+Conversion preserves existing pulse polarity and total duration. The existing
+post-data pulse is stored in DATA.tail, up to its 65535-T-state limit. Any
+remainder is stored in a PAUS block at the same level, without adding time
+or forcing the remainder low. A zero post-data duration produces a zero tail
+and no PAUS. Native DATA tails are unchanged. Zero-duration PAUSE means STOP.
+Leading archive information supplies the initial PZXT header and title,
+rather than following an empty header. Later archive and concatenation
+boundaries remain separate. Adjacent equal-duration pulse runs are coalesced
+within each PULS block, retaining zero pulses and block polarity resets.
+Repeat counts greater than 32767 are split without changing pulse parity.
+Pulse and pause durations must fit 31 bits, DATA pulse/tail lengths must
+fit 16 bits, and the DATA bit count must fit 31 bits. Unrepresentable
+values return LIBSPECTRUM_ERROR_INVALID; unsupported block types and
+archive information IDs return LIBSPECTRUM_ERROR_UNKNOWN. No partial PZX
+output is written on failure, and writing does not move playback. Existing
+output allocations are reused from their beginning, not appended to.
 
-This is the main workhorse function of the tape routines and will
-return in `tstates' the number of tstates until the next edge should
-occur from `tape'. `flags' will be set to the bitwise or of the
-following:
+Legacy conversion and unspecified pause levels use independent playback
+inspection, so conversion time is proportional to the number of pulses.
+Native-only output with explicit levels does not require playback.
+Currently, DATA blocks with zero-pulse bit sequences can be written only
+on that native-only path: playback inspection cannot handle them.
+JUMP and finite, non-nested LOOP_START/LOOP_END paths are flattened in
+execution order. Jump offsets must fit signed 16 bits and count all source
+blocks, including metadata. Loop counts must be 2..65535. Jumps may skip a whole loop but may
+not enter or leave its body. Groups must remain paired and non-nested along
+the expanded path. Skipped source blocks and structures are still validated.
+Tapes with control flow are limited to 65536 source-block visits (including
+control and metadata blocks) and 64 MiB of expanded PZX output. Invalid
+targets, malformed structures, cycles and excessive expansion return
+LIBSPECTRUM_ERROR_INVALID. STOP and STOP48 markers are retained, with the
+following tape content also converted. Selections and calls/returns are not
+flattened; unsupported blocks return LIBSPECTRUM_ERROR_UNKNOWN.
+Unknown PZX blocks/keys already discarded or normalised by the reader
+cannot be reconstructed by the writer.
 
-LIBSPECTRUM_TAPE_FLAGS_BLOCK	The current block ends with this edge
-LIBSPECTRUM_TAPE_FLAGS_STOP	User code should stop playing the tape
-				after this edge
-LIBSPECTRUM_TAPE_FLAGS_STOP48   User code should stop playing the tape
-				after this edge if it was emulating a
-				48K machine. The desired behaviour for
-				things like the TC2048 is undefined in
-				the .tzx format :-(
-LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW The input signal from the tape should be
-				 forced low at this edge
-LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH The input signal from the tape should be
-				  forced high at this edge
-LIBSPECTRUM_TAPE_FLAGS_NO_EDGE	This "edge" isn't really an edge and doesn't
-				change the input signal from the tape.
-LIBSPECTRUM_TAPE_FLAGS_LENGTH_SHORT This edge is a "short" edge; used
-				    for loader acceleration
-LIBSPECTRUM_TAPE_FLAGS_LENGTH_LONG This edge is a "long" edge; again
-                                   used for loader acceleration
-LIBSPECTRUM_TAPE_FLAGS_TAPE	The current tape ends with this edge
+Prototype TAP export recognises Fuse-style PZX pulse recordings of standard
+ROM blocks. It requires at least 256 pilot pulses, ordered sync pulses,
+paired data pulses within 5% of standard timing, complete bytes and a valid
+XOR checksum. Flags must be 00 or FF; flag-00 headers must contain 19 bytes.
+Recognition spans pulse chunks and accepts ROM tails and silence between
+blocks. Timing, polarity, pauses and metadata cannot be retained in TAP.
+Unrecognised or incomplete recordings fail without exposing partial output.
+This deliberately narrow prototype does not decode native PZX DATA blocks,
+mixed decoded/recorded tapes, custom loaders or control-flow blocks, and does
+not change the existing export path for tapes without native PZX waveforms.
+
+When writing TZX, PZX-style PULSE_SEQUENCE and DATA_BLOCK blocks use
+Generalised Data Blocks (ID 0x19). Explicit-level PAUSE blocks use ordinary
+TZX pauses (ID 0x20) when low and exactly representable as 1..65535 whole
+milliseconds. High holds, fractional milliseconds and longer explicit holds
+use GDB; zero-duration pauses remain ordinary stop blocks regardless of level.
+Symbol flags carry polarity directly; no automatic Set Signal Level or CSW
+blocks are needed. Long holds use 16-bit pieces with continuation symbols.
+Symbol repetitions are split at 65535, and alphabets exceeding 256 symbols
+start another GDB without resetting the waveform. Zero-duration PZX pulses
+are normalised into empty symbols that carry their net level change, rather
+than inserted into a GDB pulse sequence where zero denotes its terminator.
+DATA with nonzero bit pulse sequences uses four symbols (bit value and
+starting level) and a packed two-bit symbol stream. Other DATA encodings
+use the general waveform path. Tails preserve their exact duration and level.
+Browse and stop commands remain between the corresponding waveform blocks;
+zero-duration PAUSE still means unconditional stop. TZX-origin blocks keep
+their existing conversion paths. Unrepresentable waveform values or TZX
+metadata lengths return an error instead of truncating fields. Failed TZX
+writing does not expose partial output or move the caller's playback position.
+
+libspectrum_error
+libspectrum_tape_get_next_edge( libspectrum_tape_edge *edge,
+                                libspectrum_tape *tape )
+
+Advance playback and return one event. `edge->tstates' is the duration for
+which the event's absolute post-transition `edge->level' is held.
+`edge->transition' is NONE, TOGGLE, FORCE_LOW or FORCE_HIGH. NONE represents a
+control or metadata event and does not change polarity. `edge->flags' contains
+only non-polarity BLOCK, STOP, STOP48, LENGTH_SHORT, LENGTH_LONG and TAPE bits.
+On failure neither `edge' nor any playback state is modified.
+
+The tape owns logical polarity. It is low after allocation, clear, successful
+read, end-of-tape rewind, or explicit `libspectrum_tape_nth_block' positioning.
+Natural block changes and stop/resume retain it; format-level explicit polarity
+instructions may force it. `libspectrum_tape_signal_level_get' queries it.
+
+libspectrum_tape_cursor*
+libspectrum_tape_cursor_capture( libspectrum_tape *tape )
+
+Capture an opaque cursor containing an independent copy of `tape''s complete
+current playback state, including signal level. Advancing the cursor does not
+change `tape'. The source tape must outlive the cursor.
+
+A cursor snapshots the structural and block-content generations of the source
+tape. Appending, inserting, removing or clearing blocks, or a successful call
+to any public setter on any source block, invalidates existing cursors. This
+deliberately strict rule includes current, future, metadata and control-flow
+blocks, even if a block is not reachable from the cursor's current playback
+path; setting a field to its existing value also counts as a mutation. Mutating
+a block which is not in the source tape has no effect on the cursor. All cursor
+advance, query and apply operations reject an invalidated cursor with
+`LIBSPECTRUM_ERROR_INVALID', and cloning one returns NULL. Validation compares
+the two tape generations and does not scan or dereference individual blocks.
+
+Some block accessors return mutable pointers to block-owned storage. Changes
+made directly through those pointers cannot be detected. To keep a cursor
+valid, callers must not modify such storage; all block mutation must use public
+setters and then treat existing cursors as invalidated.
+
+libspectrum_tape_cursor*
+libspectrum_tape_cursor_clone( const libspectrum_tape_cursor *cursor )
+
+Return an independent copy of `cursor', or NULL if it has been invalidated.
+This is useful when exploring more than one speculative playback path.
+
+libspectrum_error
+libspectrum_tape_cursor_free( libspectrum_tape_cursor *cursor )
+
+Free `cursor'.
+
+libspectrum_error
+libspectrum_tape_cursor_get_next_edge( libspectrum_tape_edge *edge,
+                                       libspectrum_tape_cursor *cursor )
+
+Advance `cursor' without changing the source tape, with the same result and
+atomic failure semantics as `libspectrum_tape_get_next_edge'.
+
+libspectrum_error
+libspectrum_tape_cursor_apply( libspectrum_tape *tape,
+                               const libspectrum_tape_cursor *cursor )
+
+Atomically replace `tape''s complete playback state, including polarity, with
+the state stored in `cursor'. The cursor must
+have been captured from `tape' and must still be valid. Applying a cursor does
+not invoke user-interface callbacks; applications should update block-selection
+displays after a successful call when appropriate.
+
+libspectrum_error
+libspectrum_tape_cursor_state( libspectrum_tape_state_type *state,
+                               const libspectrum_tape_cursor *cursor )
+
+Return in `state' the playback state stored in `cursor', without changing the
+source tape. An invalid cursor or a block type without one of the public
+playback states returns `LIBSPECTRUM_ERROR_INVALID'.
+
+libspectrum_error
+libspectrum_tape_cursor_signal_level( libspectrum_tape_signal_level *level,
+                                      const libspectrum_tape_cursor *cursor )
+
+Return in `level' the absolute input signal level corresponding to `cursor'.
+
+libspectrum_error
+libspectrum_tape_cursor_position( int *n,
+                                  const libspectrum_tape_cursor *cursor )
+
+Return in `n' the zero-based block containing `cursor''s playback position.
+This does not alter the source tape and can be used to determine whether
+applying a cursor should update a block-selection display.
+
+The source tape and its blocks must outlive every cursor captured from it. Tape
+objects and cursors have no internal locking. A caller must serialize all
+operations on a tape, its blocks and cursors captured from it, including block
+setters and cursor validation; generation checks are invalidation guards, not
+thread synchronization.
 
 int libspectrum_tape_present( libspectrum_tape *tape )
 
 Returns non-zero if `tape' currently contains a tape image and zero
 otherwise.
+
+size_t libspectrum_tape_count( const libspectrum_tape *tape )
+
+Return the total number of blocks in `tape'. An empty tape has zero blocks.
+The valid indices for `libspectrum_tape_nth_block' range from zero to one
+less than this value; the value itself is the position immediately after the
+final block.
 
 libspectrum_error libspectrum_tape_position( int *n, libspectrum_tape *tape )
 
@@ -991,18 +1372,22 @@ libspectrum_error libspectrum_tape_nth_block( libspectrum_tape *tape, int n )
 Set the current block on the tape to be the `n'th block and initialise
 it. Again, the first block on the tape is block 0.
 
-void
+libspectrum_error
 libspectrum_tape_append_block( libspectrum_tape *tape,
                                libspectrum_tape_block *block )
 
-Append `block' to `tape'.
+Append `block' to `tape'. This transfers ownership of `block' to `tape'. A
+block must not already belong to a tape and must not be freed separately after
+it has been appended. Both arguments must be non-NULL. A NULL argument or a
+block which already has an owner returns `LIBSPECTRUM_ERROR_INVALID'; ownership
+and both objects remain unchanged.
 
 void
 libspectrum_tape_remove_block( libspectrum_tape *tape,
 			       libspectrum_tape_iterator it )
 
-Remove the block pointed to by `it' (see the "Tape iterators" section)
-from the tape.
+Remove and free the block pointed to by `it' (see the "Tape iterators"
+section) from the tape.
 
 libspectrum_error
 libspectrum_tape_insert_block( libspectrum_tape *tape,
@@ -1010,7 +1395,10 @@ libspectrum_tape_insert_block( libspectrum_tape *tape,
 			       size_t position )
 
 Insert `block' into `tape` in position `position', where position 0
-would make the new block the first block on the tape.
+would make the new block the first block on the tape. This transfers ownership
+as described for `libspectrum_tape_append_block'. A NULL argument or a block
+which already has an owner returns `LIBSPECTRUM_ERROR_INVALID'; ownership and
+both objects remain unchanged.
 
 libspectrum_tape_block*
 libspectrum_tape_current_block( libspectrum_tape *tape )
@@ -1067,6 +1455,11 @@ is not modified.
 Tape blocks
 -----------
 
+libspectrum_tape_block*
+libspectrum_tape_iterator_current( libspectrum_tape_iterator iterator )
+
+Return the block currently pointed to by `iterator'.
+
 The block format used by libspectrum is very similar to that used by
 the TZX format itself; see http://www.worldofspectrum.org/TZXformat.html
 
@@ -1079,6 +1472,7 @@ LIBSPECTRUM_TAPE_BLOCK_PURE_TONE	0x12
 LIBSPECTRUM_TAPE_BLOCK_PULSES		0x13
 LIBSPECTRUM_TAPE_BLOCK_PURE_DATA	0x14
 LIBSPECTRUM_TAPE_BLOCK_RAW_DATA		0x15
+LIBSPECTRUM_TAPE_BLOCK_TZX_CSW		0x18
 
 LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA 0x19
 
@@ -1116,6 +1510,63 @@ LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK       A block of data without pilot or sync
 					specified
 
 These values are defined in the `libspectrum_tape_type' enumeration.
+
+TZX_CSW is the native TZX CSW Recording block (ID 0x18). It retains the
+sample rate, RLE pulse data, pause, compression type (1 = RLE, 2 = Z-RLE),
+and claimed pulse count. In memory the pulse data is always uncompressed
+RLE: reading a Z-RLE block requires zlib. If a caller selects compression
+2 on a block created in memory but zlib is unavailable, writing uses
+compression 1 (uncompressed RLE) instead. CSW pulse data consists
+of one byte per pulse, or a zero byte followed by a little-endian dword
+for a long pulse. The claimed pulse count is available for inspection;
+TZX output writes a count derived from the stored pulse data.
+
+RLE_PULSE is the generic block for scale-only recordings, standalone CSW
+files and WAV audio. Loading CSW or WAV produces one RLE_PULSE block with
+an exact sample rate and explicit initial level. CSW retains its header
+polarity; WAV uses the level of its first decoded sample (positive is
+high, zero or negative is low). WAV sample runs are encoded as RLE
+counts, including the final run.
+Exact-rate playback carries fractional T-states between runs, so elapsed
+time is floor(total samples * 3500000 / sample_rate).
+
+For RLE_PULSE, the level accessor specifies the initial run level:
+-1 preserves the existing playback convention, 0 forces low and 1 forces
+high. New blocks default to -1. An explicit level overrides the incoming
+level without inserting a pulse or consuming time. Without an explicit
+level, exact-rate RLE playback starts at the incoming level without an
+initial toggle; scale-only blocks retain their legacy pulse behaviour.
+
+Saving exact-rate RLE_PULSE as TZX emits a TZX_CSW block rather than a
+Direct Recording block, preceded by Set Signal Level when the recording
+has an explicit initial level. A scale-only RLE_PULSE still converts to
+Direct Recording. Native TZX RAW_DATA blocks retain their integer
+T-states-per-sample timing and original direct-recording representation.
+TZX CSW has no polarity field: its first pulse inherits the current tape
+level. A zero pause adds no edge or level change of its own (the final
+pulse's boundary edge is still played); a nonzero pause ends low.
+Avoid adding Set Signal Level immediately before a CSW block in an existing
+TZX tape, as this can conceal a boundary edge.
+
+Standalone CSW writing produces version 2 files. An isolated exact-rate
+RLE_PULSE or pause-free TZX_CSW recording keeps its original rate and sample
+counts. Other tapes use 3500000 Hz (one sample per T-state), avoiding integer
+scale approximation and preserving the rendered timing exactly. PZX-style
+pulse, DATA and explicit-level PAUSE blocks are rendered directly, including
+empty bit sequences. The first timed run determines header polarity, and
+adjacent durations at the same level are merged; zero-duration transitions
+only affect the levels of subsequent runs. The header stores the actual
+number of runs, not their encoded byte length. Output is Z-RLE when zlib is
+available and there are pulses, otherwise RLE.
+
+CSW cannot retain metadata, browse points or stop commands. Rendering ends
+after the first unconditional stop, including any duration carried by its
+terminal event; conditional 48K stops are ignored. Control-flow blocks
+encountered before that stop are rejected rather than selecting a path or
+risking an infinite loop. A merged run exceeding 4294967295 samples, an
+unrepresentable pulse count, or malformed recording data returns an error.
+Writing does not move playback, and failures leave allocated output intact.
+
 The `concatenation' block (0x5a) is recognised on input, but just
 skipped; hence it will never appear in a libspectrum_tape_block.
 
@@ -1195,8 +1646,47 @@ libspectrum_error
 libspectrum_tape_block_set_<name>( libspectrum_tape_block *block,
 				   size_t index, <type> new_value )
 
+Tape text encodings
+
+libspectrum uses NUL-terminated UTF-8 for tape metadata: GROUP_START,
+COMMENT, MESSAGE, ARCHIVE_INFO and SELECT `text'/`texts' fields. Callers
+must supply UTF-8 to their setters.
+
+Readers and writers convert between UTF-8 and the format's character set:
+
+  TZX: Windows-1252 (CP1252), following real-world usage. The specification
+       names ISO-8859-1 (Latin-1).
+  PZX: UTF-8.
+
+On export, unsupported characters are transliterated where iconv supports
+it, otherwise replaced with `?'. Invalid character sequences are also
+replaced with `?'. Undefined CP1252 bytes are handled by the platform's
+converter when available; their conversion and transliteration may vary
+by platform. Metadata line
+endings are LF in the API and CR in TZX files. Writing leaves caller text
+unchanged; format length limits apply to the converted bytes.
+
+ZX Spectrum strings are a separate encoding, present in tape data such as
+ROM header filenames and BASIC programs, in Microdrive cartridge/file
+names, and in snapshot memory. These
+remain raw bytes, not UTF-8 metadata. Use libspectrum_zx_string_to_utf8()
+to render Spectrum strings, including graphics characters and BASIC tokens.
+
+CUSTOM identifiers, custom payloads and other binary data are not converted.
+CSW's encoding-application description is ASCII; it is not exposed as tape
+metadata by libspectrum.
+
+For TZX_CSW, sample_rate gives the exact samples per second, while scale
+is only an integer tstates-per-sample approximation. A zero sample_rate
+on a generic RLE_PULSE means playback instead uses scale. The pause
+accessors are in milliseconds and tstates respectively; when creating
+or changing a TZX_CSW block, set both consistently. Its compression
+accessor selects the format written to TZX, not the in-memory encoding
+(which is always uncompressed RLE). The data pointer belongs to the
+block, as with other tape data accessors.
+
 The parameters, their types, and the LIBSPECTRUM_TAPE_BLOCK_* types
-for which it is relevant are:
+for which they are relevant are:
 
 libspectrum_dword bit_length		RAW_DATA
 
@@ -1223,6 +1713,8 @@ size_t count				PURE_TONE
 libspectrum_byte* data			CUSTOM
 					PURE_DATA
 					RAW_DATA
+					RLE_PULSE
+					TZX_CSW
 					ROM
 					TURBO
 					DATA_BLOCK
@@ -1230,6 +1722,8 @@ libspectrum_byte* data			CUSTOM
 size_t data_length			CUSTOM
 					PURE_DATA
 					RAW_DATA
+					RLE_PULSE
+					TZX_CSW
 					ROM
 					TURBO
 					DATA_BLOCK
@@ -1251,6 +1745,7 @@ libspectrum_dword pause			GENERALISED_DATA
 					RAW_DATA
 					ROM
 					TURBO
+					TZX_CSW
 
 libspectrum_dword pause_tstates		GENERALISED_DATA
 					MESSAGE
@@ -1259,6 +1754,7 @@ libspectrum_dword pause_tstates		GENERALISED_DATA
 					RAW_DATA
 					ROM
 					TURBO
+					TZX_CSW
 
 libspectrum_dword pilot_length		TURBO
 
@@ -1270,6 +1766,16 @@ libspectrum_word pilot_symbols		GENERALISED_DATA
 
 libspectrum_tape_generalised_data_symbol_table
 pilot_table				GENERALISED_DATA
+
+libspectrum_dword scale			RLE_PULSE
+					TZX_CSW
+
+libspectrum_dword sample_rate		RLE_PULSE
+					TZX_CSW
+
+libspectrum_dword csw_pulses		TZX_CSW
+
+libspectrum_byte csw_compression	TZX_CSW
 
 libspectrum_dword pulse_length		LENGTH
 
@@ -1298,6 +1804,7 @@ int values[]				HARDWARE
 
 int level				DATA_BLOCK
 					PAUSE
+					RLE_PULSE
 					SET_SIGNAL_LEVEL
 
 libspectrum_byte bit0_pulse_count	DATA_BLOCK
@@ -1323,11 +1830,13 @@ LIBSPECTRUM_TAPE_STATE_DATA2 	/* Second edge of a data bit */
 LIBSPECTRUM_TAPE_STATE_TAIL 	/* The tail pause following the last data bit */
 LIBSPECTRUM_TAPE_STATE_PAUSE 	/* The pause at the end of a block */
 
-Setting this value to anything other than
-`LIBSPECTRUM_TAPE_STATE_PAUSE' will produce undefined results.
-Exposing this parameter is an ugly hack needed by Fuse to allow for
-flash-loading of tape blocks, and setting it should not be used unless
-absolutely necessary.
+This state is a read-only playback query. Use a complete tape cursor to
+advance and restore playback; partial state mutation is not supported.
+
+libspectrum_tape_state_type
+libspectrum_tape_state( libspectrum_tape *tape )
+
+Return the current playback state of the active block.
 
 The libspectrum_tape_generalised_data_symbol_table is an opaque data
 structure which represents the "symbol table" used in the TZX
@@ -1379,6 +1888,23 @@ libspectrum_error libspectrum_rzx_free( libspectrum_rzx *rzx )
 
 Free the memory used by an input recording object as allocated by
 `libspectrum_rzx_alloc'.
+
+const libspectrum_creator*
+libspectrum_rzx_creator( const libspectrum_rzx *rzx )
+
+Return the creator metadata read from the first valid creator block in
+`rzx', or NULL if the recording does not contain one. Later creator
+blocks are ignored.
+
+The returned object is owned by `rzx' and remains valid until `rzx' is
+modified or freed. The caller must not modify or free it. The program
+name is always NUL-terminated, even when the fixed-width field in the
+RZX file is not. Custom data is retained as arbitrary binary data and
+its length is available through `libspectrum_creator_custom_length'.
+
+The creator identifies the program which last created or rewrote the
+RZX file; it does not necessarily identify the program which originally
+recorded the input.
 
 void
 libspectrum_rzx_start_input( libspectrum_rzx *rzx, libspectrum_dword tstates )
@@ -1438,6 +1964,20 @@ otherwise `*snap' will be NULL.
 If the correct number of bytes were not read from `rzx' during the
 frame via `libspectrum_rzx_playback', an error will be given.
 
+size_t
+libspectrum_rzx_playback_inputs_remaining( const libspectrum_rzx *rzx )
+
+Return the number of input bytes not yet read from the current playback
+frame. Zero is returned if there is no active playback frame or playback
+has finished.
+
+libspectrum_error
+libspectrum_rzx_playback_discard_inputs( libspectrum_rzx *rzx )
+
+Discard any unread input bytes in the current playback frame without
+moving to the next frame. LIBSPECTRUM_ERROR_INVALID is returned if there
+is no active playback frame.
+
 libspectrum_error libspectrum_rzx_playback( libspectrum_rzx *rzx,
                                             libspectrum_byte *byte )
 
@@ -1457,31 +1997,40 @@ size_t libspectrum_rzx_instructions( libspectrum_rzx *rzx )
 Return the number of opcode fetches to be performed during the current
 frame of `rzx'.
 
+libspectrum_dword libspectrum_rzx_get_keyid( libspectrum_rzx *rzx )
+
+Return the key ID from the start-of-signature block in `rzx', or zero if
+the recording is unsigned.
+
 libspectrum_error
-libspectrum_rzx_read( libspectrum_rzx *rzx, libspectrum_snap **snap,
-		      const libspectrum_byte *buffer, const size_t length,
-		      libspectrum_rzx_signature *signature )
+libspectrum_rzx_get_signature( libspectrum_rzx *rzx,
+                               libspectrum_signature *signature )
+
+Extract the signature metadata from `rzx' into `*signature'. This is
+useful after `libspectrum_rzx_read' when the caller wants to verify the
+recording's digital signature.
+
+libspectrum_error
+libspectrum_rzx_read( libspectrum_rzx *rzx, const libspectrum_byte *buffer,
+		      const size_t length )
 
 Given a .rzx file of `length' bytes starting at `buffer', extract the
-input recording data into `rzx' and the embedded snapshot into
-`*snap'. If there is no embedded snapshot, `*snap' will be NULL after
-the call. If the RZX file contains a digital signature, `*signature'
-will contain the information from that signature; see below for
-information on this. Files compressed with bzip2 or gzip will be
+input recording data into `rzx'. Embedded snapshots are retained within
+the recording and can be inspected via the RZX iterator functions. The
+first valid creator block is retained and can be inspected with
+`libspectrum_rzx_creator'. Files compressed with bzip2 or gzip will be
 automatically and transparently decompressed.
 
 libspectrum_error
 libspectrum_rzx_write( libspectrum_byte **buffer, size_t *length,
 		       libspectrum_rzx *rzx,
-		       libspectrum_byte *snap, libspectrum_id_t snap_format,
-		       libspectrum_creator *creator,
+		       libspectrum_id_t snap_format, libspectrum_creator *creator,
 		       int compress, libspectrum_rzx_dsa_key *key )
 
-Given input recording data in `rzx' and a snapshot in `snap', create a
-.rzx file in `*buffer'. If no embedded snapshot is required, set
-`snap' to be NULL. Before the call, `*buffer' should be allocated at
-least `*length' bytes (can be zero). After the call, `*length'
-contains the length of the .rzx file.
+Given input recording data in `rzx', create a .rzx file in `*buffer'.
+Before the call, `*buffer' should be allocated at least `*length' bytes
+(or `*length' can be zero). After the call, `*length' contains the
+length of the .rzx file.
 
 `snap format' specifies the format for the embedded snap. This can be
 any of the formats supported by `libspectrum_snap_write' or
@@ -1535,6 +2084,10 @@ and moved to the next block via
 libspectrum_rzx_iterator
 libspectrum_rzx_iterator_next( libspectrum_rzx_iterator it )
 
+The final block can be obtained directly with
+
+libspectrum_rzx_iterator libspectrum_rzx_iterator_last( libspectrum_rzx *rzx )
+
 The type of block pointed to by the iterator can be obtained via the
 
 libspectrum_rzx_block_id
@@ -1554,6 +2107,11 @@ then the function
 size_t libspectrum_rzx_iterator_get_frames( libspectrum_rzx_iterator it )
 
 can be used to obtain the number of frames stored in the block.
+
+libspectrum_error libspectrum_rzx_finalise( libspectrum_rzx *rzx )
+
+Finalise a recording before writing it out by deleting intermediate
+snapshot blocks and merging adjacent input blocks where possible.
 
 Digital signatures in RZX files
 -------------------------------
@@ -1599,31 +2157,25 @@ Each of the fields is one of the standard DSA parameters, stored as a
 hex string with the MSB first. `x' should be set to NULL for a public
 key.
 
-When a digitally signed RZX file is read, the signature information
-will be read into a `libspectrum_rzx_signature' structure:
+When a digitally signed RZX file is read, the signature information can
+be extracted with `libspectrum_rzx_get_signature' into a
+`libspectrum_signature' structure:
 
-typedef struct libspectrum_rzx_signature {
-
-  libspectrum_dword key_id;
+typedef struct libspectrum_signature {
 
   const libspectrum_byte *start; ptrdiff_t length;
 
-  GcryMPI r, s;
+} libspectrum_signature;
 
-} libspectrum_rzx_signature;
-
-`key_id' is the low 32-bits of the `y' parameter of the key used to
-sign this file; you'll have to implement your own lookup table to find
-the rest of the key. `start' points to the signed data, which is
-`length' bytes long. `r' and `s' are the standard DSA signature
-parameters, stored in libgcrypt's native MPI format. (If libgcrypt is
-not available, these parameters are simply not present in the
-structure).
+The key ID is available separately via `libspectrum_rzx_get_keyid'.
+`start' points to the signed data, which is `length' bytes long. If
+libgcrypt is available, the implementation also stores the signature MPI
+values in the structure.
 
 To verify a signature, simply call `libspectrum_verify_signature':
 
 libspectrum_error
-libspectrum_verify_signature( libspectrum_rzx_signature *signature,
+libspectrum_verify_signature( libspectrum_signature *signature,
 			      libspectrum_rzx_dsa_key *key )
 
 This will return LIBSPECTRUM_ERROR_NONE if the signature is valid or
@@ -1633,21 +2185,9 @@ Once you're done with a signature, `libspectrum_signature_free' will
 release the memory it was using:
 
 libspectrum_error
-libspectrum_signature_free( libspectrum_rzx_signature *signature )
+libspectrum_signature_free( libspectrum_signature *signature )
 
 Note this will not free the data pointed to by `start'.
-
-Deprecated RZX function
------------------------
-
-libspectrum_error
-libspectrum_rzx_write( libspectrum_byte **buffer, size_t *length,
-		       libspectrum_rzx *rzx,
-		       libspectrum_byte *snap, libspectrum_creator *creator,
-		       int compress, libspectrum_rzx_dsa_key *key )
-
-Exactly equivalent to libspectrum_rzx_write2( buffer, length, rzx,
-snap, LIBSPECTRUM_ID_SNAPSHOT_Z80, creator, compress, key ).
 
 Microdrive handling functions
 =============================
@@ -1681,6 +2221,21 @@ LIBSPECTRUM_MICRODRIVE_CARTRIDGE_LENGTH
 The maximum length in bytes of a microdrive cartridge
 (LIBSPECTRUM_MICRODRIVE_BLOCK_MAX * LIBSPECTRUM_MICRODRIVE_BLOCK_LEN =
 137922).
+
+LIBSPECTRUM_MICRODRIVE_HEADER_BLOCK
+
+Bit 0 of the header flag, indicating a header block. Callers should test this
+bit rather than compare the complete flag byte with 1, as its other bits may
+contain residual data.
+
+LIBSPECTRUM_MICRODRIVE_RECORD_EOF
+
+Bit 1 of the record flags, indicating the final block of a file.
+
+LIBSPECTRUM_MICRODRIVE_RECORD_NON_PRINT
+
+Bit 2 of the record flags. A clear bit indicates a PRINT file; a set bit
+indicates another file type.
 
 Routines
 --------
@@ -1723,14 +2278,80 @@ void
 libspectrum_microdrive_set_cartridge_len( libspectrum_microdrive *microdrive,
                                           libspectrum_byte len )
 
-Return or set the length in bytes of the cartridge in the drive.
+Return or set the number of blocks in the cartridge in the drive.
+
+size_t
+libspectrum_microdrive_block_count( const libspectrum_microdrive *microdrive )
+
+Return the number of formatted blocks in the cartridge.
+
+The following routines provide a structured, read-only view of a block. The
+`which' argument is a zero-based block index and must be less than the value
+returned by `libspectrum_microdrive_block_count'. Numeric accessors return zero
+for an invalid index. Pointer accessors return NULL for an invalid index.
+
+libspectrum_byte
+libspectrum_microdrive_block_header_flag(
+  const libspectrum_microdrive *microdrive, size_t which )
+libspectrum_byte
+libspectrum_microdrive_block_number( const libspectrum_microdrive *microdrive,
+                                     size_t which )
+libspectrum_word
+libspectrum_microdrive_block_header_unused(
+  const libspectrum_microdrive *microdrive, size_t which )
+const libspectrum_byte*
+libspectrum_microdrive_block_cartridge_name(
+  const libspectrum_microdrive *microdrive, size_t which )
+libspectrum_byte
+libspectrum_microdrive_block_header_checksum(
+  const libspectrum_microdrive *microdrive, size_t which )
+
+Return the fields in the block header. `header_unused' returns the reserved
+little-endian word at offsets 2 and 3; its value is unspecified by the format.
+The cartridge name points to a ten-byte, space-padded ZX-encoded field; it is
+not null terminated.
+
+libspectrum_byte
+libspectrum_microdrive_block_record_flags(
+  const libspectrum_microdrive *microdrive, size_t which )
+libspectrum_byte
+libspectrum_microdrive_block_record_number(
+  const libspectrum_microdrive *microdrive, size_t which )
+libspectrum_word
+libspectrum_microdrive_block_record_length(
+  const libspectrum_microdrive *microdrive, size_t which )
+const libspectrum_byte*
+libspectrum_microdrive_block_record_name(
+  const libspectrum_microdrive *microdrive, size_t which )
+libspectrum_byte
+libspectrum_microdrive_block_record_checksum(
+  const libspectrum_microdrive *microdrive, size_t which )
+
+Return the fields in the record header. Record length is at most 512 bytes.
+A used record is either marked EOF or has a length of 512. A record with EOF
+clear and length zero is empty; one with EOF set and length zero is unusable.
+The record name has the same format as the cartridge name.
+
+const libspectrum_byte*
+libspectrum_microdrive_block_data( const libspectrum_microdrive *microdrive,
+                                   size_t which )
+libspectrum_byte
+libspectrum_microdrive_block_data_checksum(
+  const libspectrum_microdrive *microdrive, size_t which )
+
+Return the 512-byte record data area and its stored checksum. Only the first
+`record_length' bytes contain record data, but the checksum covers all 512
+bytes. All pointers returned by the block accessors refer to storage owned by
+the microdrive and remain valid only until the microdrive is modified or freed.
 
 int
 libspectrum_microdrive_checksum( libspectrum_microdrive *microdrive,
                                  libspectrum_byte which )
 
 Check whether the checksum for the <n>th block on the microdrive is
-correct, where <n> is specified by `which'.
+correct, where <n> is specified by `which'. Returns 0 if all checksums are
+valid, -1 for a preset bad block, 1 for a bad header checksum, 2 for a bad
+record descriptor checksum, or 3 for a bad data checksum.
 
 .mdr file handling
 ------------------
@@ -1806,6 +2427,13 @@ Read in a dock structure from the `length' byte long `buffer'. Images
 compressed with bzip2 or gzip will be automatically and transparently
 decompressed.
 
+libspectrum_error
+libspectrum_dck_read2( libspectrum_dck *dck, const libspectrum_byte *buffer,
+                       size_t length, const char *filename )
+
+As `libspectrum_dck_read', but also takes `filename' so that compressed
+inputs can be identified using the original name when necessary.
+
 IDE hard disk images
 ====================
 
@@ -1857,6 +2485,13 @@ libspectrum_ide_commit( libspectrum_ide_channel *chn,
 
 Cause any changes made to the image attached to `unit' of `chn' to be
 written back to the image.
+
+int
+libspectrum_ide_dirty( libspectrum_ide_channel *chn,
+		      libspectrum_ide_unit unit )
+
+Return non-zero if the image attached to `unit' has uncommitted cached
+changes waiting to be written back.
 
 libspectrum_error
 libspectrum_ide_eject( libspectrum_ide_channel *chn,

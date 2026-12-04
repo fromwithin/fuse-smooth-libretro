@@ -1,5 +1,5 @@
 /* tape.c: Routines for handling tape files
-   Copyright (c) 2001-2018 Philip Kendall, Darren Salt, Fredrick Meunier
+   Copyright (c) 2001-2026 Philip Kendall, Darren Salt, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,7 +24,6 @@
 #include "config.h"
 
 #include <stdio.h>
-#include <string.h>
 
 #include "internals.h"
 #include "tape_block.h"
@@ -41,7 +40,46 @@ struct libspectrum_tape {
   /* The state of the current block */
   libspectrum_tape_block_state state;
 
+  /* Incremented whenever block-list pointers may have been invalidated */
+  size_t generation;
+
+  /* Incremented by a successful setter on any owned block */
+  size_t block_generation;
+
 };
+
+struct libspectrum_tape_cursor {
+  libspectrum_tape *tape;
+  libspectrum_tape_block_state state;
+  size_t generation;
+  size_t block_generation;
+};
+
+void
+libspectrum_tape_block_changed( libspectrum_tape_block *block )
+{
+  if( block->owner ) block->owner->block_generation++;
+}
+
+static libspectrum_error
+tape_attach_block( libspectrum_tape *tape, libspectrum_tape_block *block,
+                   const char *function )
+{
+  if( !tape || !block ) {
+    libspectrum_print_error( LIBSPECTRUM_ERROR_INVALID,
+                             "%s: NULL tape or block", function );
+    return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  if( block->owner ) {
+    libspectrum_print_error( LIBSPECTRUM_ERROR_INVALID,
+                             "%s: block already belongs to a tape", function );
+    return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  block->owner = tape;
+  return LIBSPECTRUM_ERROR_NONE;
+}
 
 /*** Constants ***/
 
@@ -64,7 +102,8 @@ block_free( gpointer data, gpointer user_data );
 static libspectrum_error
 rom_edge( libspectrum_tape_rom_block *block,
           libspectrum_tape_rom_block_state *state,
-          libspectrum_dword *tstates, int *end_of_block, int *flags );
+          libspectrum_dword *tstates, end_of_block_t *end_of_block,
+          int *flags );
 static libspectrum_error
 rom_next_bit( libspectrum_tape_rom_block *block,
               libspectrum_tape_rom_block_state *state );
@@ -73,7 +112,7 @@ static libspectrum_error
 turbo_edge( libspectrum_tape_turbo_block *block,
             libspectrum_tape_turbo_block_state *state,
             libspectrum_dword *tstates,
-	    int *end_of_block, int *flags );
+	    end_of_block_t *end_of_block, int *flags );
 static libspectrum_error
 turbo_next_bit( libspectrum_tape_turbo_block *block,
                 libspectrum_tape_turbo_block_state *state );
@@ -81,36 +120,42 @@ turbo_next_bit( libspectrum_tape_turbo_block *block,
 static libspectrum_error
 tone_edge( libspectrum_tape_pure_tone_block *block,
            libspectrum_tape_pure_tone_block_state *state,
-           libspectrum_dword *tstates, int *end_of_block );
+           libspectrum_dword *tstates, end_of_block_t *end_of_block );
 
 static libspectrum_error
 pulses_edge( libspectrum_tape_pulses_block *block,
              libspectrum_tape_pulses_block_state *state,
-             libspectrum_dword *tstates, int *end_of_block );
+             libspectrum_dword *tstates, end_of_block_t *end_of_block );
 
 static libspectrum_error
 pure_data_edge( libspectrum_tape_pure_data_block *block,
                 libspectrum_tape_pure_data_block_state *state,
-		libspectrum_dword *tstates, int *end_of_block, int *flags );
+		libspectrum_dword *tstates, end_of_block_t *end_of_block,
+		int *flags );
 
 static libspectrum_error
 raw_data_edge( libspectrum_tape_raw_data_block *block,
                libspectrum_tape_raw_data_block_state *state,
-	       libspectrum_dword *tstates, int *end_of_block,
+	       libspectrum_dword *tstates, end_of_block_t *end_of_block,
                int *flags );
 
 static libspectrum_error
-jump_blocks( libspectrum_tape *tape, int offset );
+jump_blocks( libspectrum_tape *tape, libspectrum_tape_block_state *it,
+             int offset );
+
+static void
+do_tail_pause( libspectrum_dword *tstates,
+               end_of_block_t *end_of_block, int *flags );
 
 static libspectrum_error
 rle_pulse_edge( libspectrum_tape_rle_pulse_block *block,
                 libspectrum_tape_rle_pulse_block_state *state,
-		libspectrum_dword *tstates, int *end_of_block );
+		libspectrum_dword *tstates, end_of_block_t *end_of_block );
 
 static libspectrum_error
 pulse_sequence_edge( libspectrum_tape_pulse_sequence_block *block,
                      libspectrum_tape_pulse_sequence_block_state *state,
-                     libspectrum_dword *tstates, int *end_of_block,
+                     libspectrum_dword *tstates, end_of_block_t *end_of_block,
                      int *flags );
 
 libspectrum_error
@@ -120,7 +165,8 @@ libspectrum_tape_data_block_next_bit( libspectrum_tape_data_block *block,
 static libspectrum_error
 data_block_edge( libspectrum_tape_data_block *block,
                  libspectrum_tape_data_block_state *state,
-                 libspectrum_dword *tstates, int *end_of_block, int *flags );
+                 libspectrum_dword *tstates, end_of_block_t *end_of_block,
+                 int *flags );
 
 /*** Function definitions ****/
 
@@ -131,8 +177,12 @@ libspectrum_tape_alloc( void )
   libspectrum_tape *tape = libspectrum_new( libspectrum_tape, 1 );
   tape->blocks = NULL;
   tape->last_block = NULL;
+  tape->generation = 0;
+  tape->block_generation = 0;
   libspectrum_tape_iterator_init( &(tape->state.current_block), tape );
   tape->state.loop_block = NULL;
+  tape->state.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+  tape->state.force_low_level = 1;
   return tape;
 }
 
@@ -143,7 +193,12 @@ libspectrum_tape_clear( libspectrum_tape *tape )
   g_slist_foreach( tape->blocks, block_free, NULL );
   g_slist_free( tape->blocks );
   tape->blocks = NULL;
+  tape->last_block = NULL;
+  tape->generation++;
   libspectrum_tape_iterator_init( &(tape->state.current_block), tape );
+  tape->state.loop_block = NULL;
+  tape->state.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+  tape->state.force_low_level = 1;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -235,16 +290,7 @@ libspectrum_tape_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
     error = libspectrum_csw_read( tape, buffer, length ); break;
 
   case LIBSPECTRUM_ID_TAPE_WAV:
-#ifdef HAVE_LIB_AUDIOFILE
     error = libspectrum_wav_read( tape, filename ); break;
-#else     /* #ifdef HAVE_LIB_AUDIOFILE */
-    error = LIBSPECTRUM_ERROR_LOGIC;
-    libspectrum_print_error(
-      LIBSPECTRUM_ERROR_LOGIC,
-      "libspectrum_tape_read: format not supported without libaudiofile"
-    );
-    break;
-#endif    /* #ifdef HAVE_LIB_AUDIOFILE */
 
   case LIBSPECTRUM_ID_TAPE_PZX:
     error = internal_pzx_read( tape, buffer, length ); break;
@@ -290,14 +336,35 @@ libspectrum_tape_write( libspectrum_byte **buffer, size_t *length,
   case LIBSPECTRUM_ID_TAPE_STA:
   case LIBSPECTRUM_ID_TAPE_LTP:
     error = internal_tap_write( new_buffer, tape, type );
+    if( error ) {
+      libspectrum_buffer_free( new_buffer );
+      return error;
+    }
     break;
 
   case LIBSPECTRUM_ID_TAPE_TZX:
     error = internal_tzx_write( new_buffer, tape );
+    if( error ) {
+      libspectrum_buffer_free( new_buffer );
+      return error;
+    }
+    break;
+
+  case LIBSPECTRUM_ID_TAPE_PZX:
+    error = internal_pzx_write( new_buffer, tape );
+    /* Do not expose a partial PZX file when conversion is rejected. */
+    if( error ) {
+      libspectrum_buffer_free( new_buffer );
+      return error;
+    }
     break;
 
   case LIBSPECTRUM_ID_TAPE_CSW:
     error = libspectrum_csw_write( new_buffer, tape );
+    if( error ) {
+      libspectrum_buffer_free( new_buffer );
+      return error;
+    }
     break;
 
   default:
@@ -347,7 +414,7 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
     libspectrum_tape_iterator_current( it->current_block );
 
   /* Has this edge ended the block? */
-  int end_of_block = 0;
+  end_of_block_t end_of_block = END_OF_BLOCK_NONE;
 
   /* After getting a new block, do we want to advance to the next one? */
   int no_advance = 0;
@@ -397,7 +464,8 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_PAUSE:
-      *tstates = block->types.pause.length_tstates; end_of_block = 1;
+      *tstates = block->types.pause.length_tstates;
+      end_of_block = *tstates ? END_OF_BLOCK_NEXT_LOW : END_OF_BLOCK_NORMAL;
       /* If the pause isn't a "don't care" level then set the appropriate pulse
          level */
       if( block->types.pause.level != -1 &&
@@ -405,14 +473,18 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
         *flags |= block->types.pause.level ? LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH :
                                              LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
       }
-      /* 0 ms pause => stop tape */
-      if( *tstates == 0 ) { *flags |= LIBSPECTRUM_TAPE_FLAGS_STOP; }
+      /* 0 ms pause stops without changing the current signal level. */
+      if( *tstates == 0 ) {
+        *flags |= LIBSPECTRUM_TAPE_FLAGS_STOP |
+                  LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      }
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_JUMP:
-      error = jump_blocks( tape, block->types.jump.offset );
+      error = jump_blocks( tape, it, block->types.jump.offset );
       if( error ) return error;
-      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE; end_of_block = 1;
+      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      end_of_block = END_OF_BLOCK_NORMAL;
       no_advance = 1;
       break;
 
@@ -421,7 +493,8 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
         it->loop_block = it->current_block->next;
         it->loop_count = block->types.loop_start.count;
       }
-      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE; end_of_block = 1;
+      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      end_of_block = END_OF_BLOCK_NORMAL;
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_LOOP_END:
@@ -433,22 +506,21 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
           it->loop_block = NULL;
         }
       }
-      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE; end_of_block = 1;
+      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      end_of_block = END_OF_BLOCK_NORMAL;
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_STOP48:
       *tstates = 0;
       *flags |= LIBSPECTRUM_TAPE_FLAGS_STOP48;
       *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
-      end_of_block = 1;
+      end_of_block = END_OF_BLOCK_NORMAL;
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL:
-      *tstates = 0; end_of_block = 1;
-      /* Inverted as the following block will flip the level before recording
-         the edge */
+      *tstates = 0; end_of_block = END_OF_BLOCK_NORMAL;
       *flags |= block->types.set_signal_level.level ?
-          LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW : LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH;
+          LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH : LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
       break;
 
     /* For blocks which contain no Spectrum-readable data, return zero
@@ -461,10 +533,59 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
     case LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO:
     case LIBSPECTRUM_TAPE_BLOCK_HARDWARE:
     case LIBSPECTRUM_TAPE_BLOCK_CUSTOM:
-      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE; end_of_block = 1;
+    case LIBSPECTRUM_TAPE_BLOCK_CONCAT:
+      *tstates = 0; *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      end_of_block = END_OF_BLOCK_NORMAL;
+      break;
+
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:
+      if( it->block_state.rle_pulse.csw_pause_pending ) {
+        /* The pause follows the last pulse: zero adds no edge, while a
+           nonzero pause finishes low. */
+        *tstates = block->types.tzx_csw.pause_tstates;
+        do_tail_pause( tstates, &end_of_block, flags );
+        if( *tstates ) *flags |= LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
+      } else if( block->types.tzx_csw.rle.length == 0 ) {
+        it->block_state.rle_pulse.csw_pause_pending = 1;
+        *tstates = 0;
+        *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+      } else {
+        int first_pulse = it->block_state.rle_pulse.index == 0;
+
+        /* The first event holds the incoming level, even for a sole pulse.
+           Do not override it with a forced transition at tape start. */
+        if( first_pulse && it->force_low_level )
+          it->force_low_level = 0;
+
+        error = rle_pulse_edge( &block->types.tzx_csw.rle,
+                                &it->block_state.rle_pulse, tstates,
+                                &end_of_block );
+        if( error ) return error;
+
+        /* Events describe the level held during the pulse, not its closing
+           edge. Pulse count must not change the first pulse's polarity. */
+        if( first_pulse )
+          *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+
+        if( end_of_block ) {
+          end_of_block = END_OF_BLOCK_NONE;
+          it->block_state.rle_pulse.csw_pause_pending = 1;
+        }
+      }
       break;
 
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
+      /* An explicit level belongs to the first run, not to an extra edge.
+         Otherwise preserve inherited exact-rate and legacy scaled behaviour. */
+      if( it->block_state.rle_pulse.index == 0 ) {
+        libspectrum_tape_rle_pulse_block *rle = &block->types.rle_pulse;
+        if( rle->has_initial_level || rle->sample_rate ) {
+          int level = rle->has_initial_level ? rle->initial_level :
+                                              (int)it->signal_level;
+          *flags |= level ? LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH :
+                            LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
+        }
+      }
       error = rle_pulse_edge( &(block->types.rle_pulse),
                               &(it->block_state.rle_pulse), tstates, &end_of_block);
       if( error ) return error;
@@ -495,7 +616,23 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
     }
   } else {
     *tstates = 0;
-    end_of_block = 1;
+    end_of_block = END_OF_BLOCK_NORMAL;
+  }
+
+  if( it->force_low_level ) {
+    /* Start block with level set to low unless we've been told otherwise */
+    if( !(*flags & (LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH |
+                    LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW |
+                    LIBSPECTRUM_TAPE_FLAGS_NO_EDGE ))) {
+      *flags |= LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
+    }
+
+    /* If this was an empty block (e.g COMMENT or ARCHIVE_INFO) then
+     * it is the next one that should start with the level set to low */
+    if( (*flags & LIBSPECTRUM_TAPE_FLAGS_NO_EDGE) && *tstates == 0 &&
+        end_of_block == END_OF_BLOCK_NORMAL ) {
+      end_of_block = END_OF_BLOCK_NEXT_LOW;
+    }
   }
 
   /* If that ended the block, move onto the next block */
@@ -513,10 +650,11 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
       if( libspectrum_tape_iterator_current( it->current_block ) == NULL ) {
 	*flags |= LIBSPECTRUM_TAPE_FLAGS_STOP;
         *flags |= LIBSPECTRUM_TAPE_FLAGS_TAPE;
-        /* Need to have an edge at the end of the tape to terminate the last
-           pulse so clear the NO_EDGE flag if it has been set */
-        *flags &= ~LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+        /* A zero-time terminal event closes the last pulse. A timed event
+           still describes that pulse, so preserve its transition semantics. */
+        if( !*tstates ) *flags &= ~LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
         libspectrum_tape_iterator_init( &(it->current_block), tape );
+        end_of_block = END_OF_BLOCK_NEXT_LOW;
       }
     }
 
@@ -528,18 +666,187 @@ libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates,
 
   }
 
+  /* Force the pulse level for the next block
+     according to the end_of_block value */
+  it->force_low_level = ( end_of_block == END_OF_BLOCK_NEXT_LOW );
+
   return LIBSPECTRUM_ERROR_NONE;
 }
 
 /* The main function: called with a tape object and returns the number of
    t-states until the next edge, and a marker if this was the last edge
    on the tape */
-libspectrum_error
-libspectrum_tape_get_next_edge( libspectrum_dword *tstates, int *flags,
-	                        libspectrum_tape *tape )
+static libspectrum_error
+get_next_edge( libspectrum_tape_edge *edge, libspectrum_tape *tape,
+               libspectrum_tape_block_state *state )
 {
-  return libspectrum_tape_get_next_edge_internal( tstates, flags, tape,
-                                                  &(tape->state) );
+  libspectrum_tape_block_state next;
+  libspectrum_tape_edge result;
+  libspectrum_dword tstates;
+  int flags;
+  libspectrum_error error;
+
+  if( !edge || !tape || !state ) return LIBSPECTRUM_ERROR_INVALID;
+
+  next = *state;
+  error = libspectrum_tape_get_next_edge_internal( &tstates, &flags, tape,
+                                                   &next );
+  if( error ) return error;
+
+  result.tstates = tstates;
+  result.flags = flags & ~( LIBSPECTRUM_TAPE_FLAGS_NO_EDGE |
+                            LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW |
+                            LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH );
+  if( flags & LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW ) {
+    result.transition = LIBSPECTRUM_TAPE_TRANSITION_FORCE_LOW;
+    next.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+  } else if( flags & LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH ) {
+    result.transition = LIBSPECTRUM_TAPE_TRANSITION_FORCE_HIGH;
+    next.signal_level = LIBSPECTRUM_TAPE_SIGNAL_HIGH;
+  } else if( flags & LIBSPECTRUM_TAPE_FLAGS_NO_EDGE ) {
+    result.transition = LIBSPECTRUM_TAPE_TRANSITION_NONE;
+  } else {
+    result.transition = LIBSPECTRUM_TAPE_TRANSITION_TOGGLE;
+    next.signal_level = !next.signal_level;
+  }
+  result.level = next.signal_level;
+
+  /* The terminal event still describes the final pulse. Playback has already
+     rewound when the call returns, so the stored level for the next run is low. */
+  if( result.flags & LIBSPECTRUM_TAPE_FLAGS_TAPE )
+    next.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+
+  *state = next;
+  *edge = result;
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_get_next_edge( libspectrum_tape_edge *edge,
+                                libspectrum_tape *tape )
+{
+  if( !tape ) return LIBSPECTRUM_ERROR_INVALID;
+  return get_next_edge( edge, tape, &tape->state );
+}
+
+libspectrum_error
+libspectrum_tape_signal_level_get( libspectrum_tape_signal_level *level,
+                                   const libspectrum_tape *tape )
+{
+  if( !level || !tape ) return LIBSPECTRUM_ERROR_INVALID;
+  *level = tape->state.signal_level;
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+static int
+cursor_valid( const libspectrum_tape_cursor *cursor )
+{
+  return cursor && cursor->tape &&
+         cursor->generation == cursor->tape->generation &&
+         cursor->block_generation == cursor->tape->block_generation;
+}
+
+libspectrum_tape_cursor *
+libspectrum_tape_cursor_capture( libspectrum_tape *tape )
+{
+  libspectrum_tape_cursor *cursor;
+
+  if( !tape ) return NULL;
+
+  cursor = libspectrum_new( libspectrum_tape_cursor, 1 );
+  cursor->tape = tape;
+  cursor->state = tape->state;
+  cursor->generation = tape->generation;
+  cursor->block_generation = tape->block_generation;
+
+  return cursor;
+}
+
+libspectrum_tape_cursor *
+libspectrum_tape_cursor_clone( const libspectrum_tape_cursor *cursor )
+{
+  libspectrum_tape_cursor *clone;
+
+  if( !cursor_valid( cursor ) ) return NULL;
+
+  clone = libspectrum_new( libspectrum_tape_cursor, 1 );
+  *clone = *cursor;
+  return clone;
+}
+
+libspectrum_error
+libspectrum_tape_cursor_free( libspectrum_tape_cursor *cursor )
+{
+  libspectrum_free( cursor );
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_cursor_get_next_edge( libspectrum_tape_edge *edge,
+                                       libspectrum_tape_cursor *cursor )
+{
+  if( !cursor_valid( cursor ) ) return LIBSPECTRUM_ERROR_INVALID;
+  return get_next_edge( edge, cursor->tape, &cursor->state );
+}
+
+libspectrum_error
+libspectrum_tape_cursor_apply( libspectrum_tape *tape,
+                               const libspectrum_tape_cursor *cursor )
+{
+  if( !cursor_valid( cursor ) || tape != cursor->tape )
+    return LIBSPECTRUM_ERROR_INVALID;
+
+  tape->state = cursor->state;
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_cursor_state( libspectrum_tape_state_type *state,
+                               const libspectrum_tape_cursor *cursor )
+{
+  libspectrum_tape_block *block;
+
+  if( !state || !cursor_valid( cursor ) ) return LIBSPECTRUM_ERROR_INVALID;
+
+  block = libspectrum_tape_iterator_current( cursor->state.current_block );
+  if( !block ) return LIBSPECTRUM_ERROR_INVALID;
+
+  switch( block->type ) {
+  case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA:
+    *state = cursor->state.block_state.pure_data.state; break;
+  case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA:
+    *state = cursor->state.block_state.raw_data.state; break;
+  case LIBSPECTRUM_TAPE_BLOCK_ROM:
+    *state = cursor->state.block_state.rom.state; break;
+  case LIBSPECTRUM_TAPE_BLOCK_TURBO:
+    *state = cursor->state.block_state.turbo.state; break;
+  default:
+    return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_cursor_signal_level( libspectrum_tape_signal_level *level,
+                                      const libspectrum_tape_cursor *cursor )
+{
+  if( !level || !cursor_valid( cursor ) )
+    return LIBSPECTRUM_ERROR_INVALID;
+
+  *level = cursor->state.signal_level;
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_cursor_position( int *n,
+                                  const libspectrum_tape_cursor *cursor )
+{
+  if( !n || !cursor_valid( cursor ) ) return LIBSPECTRUM_ERROR_INVALID;
+
+  *n = g_slist_position( cursor->tape->blocks,
+                         cursor->state.current_block );
+  return *n == -1 ? LIBSPECTRUM_ERROR_LOGIC : LIBSPECTRUM_ERROR_NONE;
 }
 
 /* TZX pauses should have no edge if there is no duration, from the spec:
@@ -548,12 +855,14 @@ libspectrum_tape_get_next_edge( libspectrum_dword *tstates, int *flags,
    have some pause duration included in them. */
 static void
 do_tail_pause( libspectrum_dword *tstates,
-               int *end_of_block, int *flags )
+               end_of_block_t *end_of_block, int *flags )
 {
-  *end_of_block = 1;
   if( *tstates == 0 ) {
     /* The tail pause is optional - if there is no tail, there is no edge */
     *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+    *end_of_block = END_OF_BLOCK_NORMAL;
+  } else {
+    *end_of_block = END_OF_BLOCK_NEXT_LOW;
   }
 }
 
@@ -561,7 +870,7 @@ static libspectrum_error
 rom_edge( libspectrum_tape_rom_block *block,
           libspectrum_tape_rom_block_state *state,
           libspectrum_dword *tstates,
-	  int *end_of_block, int *flags )
+	  end_of_block_t *end_of_block, int *flags )
 {
   int error;
 
@@ -658,7 +967,8 @@ rom_next_bit( libspectrum_tape_rom_block *block,
 static libspectrum_error
 turbo_edge( libspectrum_tape_turbo_block *block,
             libspectrum_tape_turbo_block_state *state,
-            libspectrum_dword *tstates, int *end_of_block, int *flags )
+            libspectrum_dword *tstates, end_of_block_t *end_of_block,
+            int *flags )
 {
   int error;
 
@@ -718,6 +1028,12 @@ turbo_edge( libspectrum_tape_turbo_block *block,
   return LIBSPECTRUM_ERROR_NONE;
 }
 
+static size_t
+valid_used_bits( libspectrum_byte used_bits )
+{
+  return used_bits && used_bits <= 8 ? used_bits : 8;
+}
+
 static libspectrum_error
 turbo_next_bit( libspectrum_tape_turbo_block *block,
                 libspectrum_tape_turbo_block_state *state )
@@ -741,7 +1057,8 @@ turbo_next_bit( libspectrum_tape_turbo_block *block,
     /* If we're looking at the last byte, take account of the fact it
        may have less than 8 bits in it */
     if( state->bytes_through_block == block->length-1 ) {
-      state->bits_through_byte = 8 - block->bits_in_last_byte;
+      state->bits_through_byte = 8 - valid_used_bits(
+        block->bits_in_last_byte );
     } else {
       state->bits_through_byte = 0;
     }
@@ -761,12 +1078,12 @@ turbo_next_bit( libspectrum_tape_turbo_block *block,
 static libspectrum_error
 tone_edge( libspectrum_tape_pure_tone_block *block,
            libspectrum_tape_pure_tone_block_state *state,
-           libspectrum_dword *tstates, int *end_of_block )
+           libspectrum_dword *tstates, end_of_block_t *end_of_block )
 {
   /* The next edge occurs in one pilot edge timing */
   *tstates = block->length;
   /* If that was the last edge, the block is finished */
-  if( --(state->edge_count) == 0 ) (*end_of_block) = 1;
+  if( --(state->edge_count) == 0 ) (*end_of_block) = END_OF_BLOCK_NORMAL;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -774,12 +1091,13 @@ tone_edge( libspectrum_tape_pure_tone_block *block,
 static libspectrum_error
 pulses_edge( libspectrum_tape_pulses_block *block,
              libspectrum_tape_pulses_block_state *state,
-             libspectrum_dword *tstates, int *end_of_block )
+             libspectrum_dword *tstates, end_of_block_t *end_of_block )
 {
   /* Get the length of this edge */
   *tstates = block->lengths[ state->edge_count ];
   /* Was that the last edge? */
-  if( ++(state->edge_count) == block->count ) (*end_of_block) = 1;
+  if( ++(state->edge_count) == block->count )
+    (*end_of_block) = END_OF_BLOCK_NORMAL;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -787,7 +1105,8 @@ pulses_edge( libspectrum_tape_pulses_block *block,
 static libspectrum_error
 pure_data_edge( libspectrum_tape_pure_data_block *block,
                 libspectrum_tape_pure_data_block_state *state,
-		libspectrum_dword *tstates, int *end_of_block, int *flags )
+		libspectrum_dword *tstates, end_of_block_t *end_of_block,
+		int *flags )
 {
   int error;
 
@@ -850,7 +1169,8 @@ libspectrum_tape_pure_data_next_bit( libspectrum_tape_pure_data_block *block,
     /* If we're looking at the last byte, take account of the fact it
        may have less than 8 bits in it */
     if( state->bytes_through_block == block->length-1 ) {
-      state->bits_through_byte = 8 - block->bits_in_last_byte;
+      state->bits_through_byte = 8 - valid_used_bits(
+        block->bits_in_last_byte );
     } else {
       state->bits_through_byte = 0;
     }
@@ -870,7 +1190,7 @@ libspectrum_tape_pure_data_next_bit( libspectrum_tape_pure_data_block *block,
 static libspectrum_error
 raw_data_edge( libspectrum_tape_raw_data_block *block,
                libspectrum_tape_raw_data_block_state *state,
-	       libspectrum_dword *tstates, int *end_of_block,
+	       libspectrum_dword *tstates, end_of_block_t *end_of_block,
                int *flags )
 {
   switch (state->state) {
@@ -915,7 +1235,7 @@ libspectrum_tape_raw_data_next_bit( libspectrum_tape_raw_data_block *block,
   /* Step through the data until we find an edge */
   do {
     size_t bits_in_byte = (state->bytes_through_block == block->length - 1) ?
-        block->bits_in_last_byte : 8;
+        valid_used_bits( block->bits_in_last_byte ) : 8;
     length++;
     if( ++(state->bits_through_byte) == bits_in_byte ) {
       state->bits_through_byte = 0;
@@ -933,22 +1253,20 @@ static libspectrum_byte
 get_generalised_data_bit( libspectrum_tape_generalised_data_block *block,
                       libspectrum_tape_generalised_data_block_state *state )
 {
-  libspectrum_byte r;
+  libspectrum_byte r = state->current_byte & 0x80 ? 1 : 0;
+  state->current_byte <<= 1;
 
-  /* Fetch the next byte when a bit is actually wanted from it, not as soon as
-     the previous byte is exhausted: prefetching reads one byte past the data
-     stream whenever the stream is a whole number of bytes long, which is the
-     common case. */
-  if( state->bits_through_byte == 8 ) {
+  if( ++state->bits_through_byte == 8 ) {
+    size_t data_count =
+      ( block->bits_per_data_symbol * block->data_table.symbols_in_block + 7 ) / 8;
+
     state->bits_through_byte = 0;
     state->bytes_through_stream++;
-    state->current_byte = block->data[ state->bytes_through_stream ];
+    /* The final symbol may end on a byte boundary. */
+    if( state->bytes_through_stream < data_count )
+      state->current_byte = block->data[ state->bytes_through_stream ];
   }
-
-  r = state->current_byte & 0x80 ? 1 : 0;
-  state->current_byte <<= 1;
-  state->bits_through_byte++;
-
+  
   return r;
 }
 
@@ -976,6 +1294,13 @@ set_tstates_and_flags( libspectrum_tape_generalised_data_symbol *symbol,
 {
   *tstates = symbol->lengths[ edge ];
 
+  /* A zero length terminates the symbol; it is not a zero-time pulse.
+     An empty symbol therefore has no polarity effect. */
+  if( !*tstates ) {
+    *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+    return;
+  }
+
   if( !edge ) {
     switch( symbol->edge_type ) {
     case LIBSPECTRUM_TAPE_GENERALISED_DATA_SYMBOL_EDGE:
@@ -996,7 +1321,7 @@ set_tstates_and_flags( libspectrum_tape_generalised_data_symbol *symbol,
 libspectrum_error
 generalised_data_edge( libspectrum_tape_generalised_data_block *block,
                        libspectrum_tape_generalised_data_block_state *state,
-		       libspectrum_dword *tstates, int *end_of_block,
+		       libspectrum_dword *tstates, end_of_block_t *end_of_block,
 		       int *flags )
 {
   libspectrum_tape_generalised_data_symbol_table *table;
@@ -1007,40 +1332,28 @@ generalised_data_edge( libspectrum_tape_generalised_data_block *block,
   case LIBSPECTRUM_TAPE_STATE_PILOT:
     table = &( block->pilot_table );
     current_symbol = block->pilot_symbols[ state->run ];
-    /* Backstop: the PRLE symbol indices are validated at parse time, so an
-       out-of-range one should not get this far. End the block rather than
-       index off the end of the alphabet if it does. */
-    if( table->symbols == NULL || current_symbol >= table->symbols_in_table ) {
-      state->state = LIBSPECTRUM_TAPE_STATE_PAUSE;
-      *tstates = block->pause_tstates;
-      do_tail_pause( tstates, end_of_block, flags );
-      break;
-    }
     symbol = &( table->symbols[ current_symbol ] );
 
     set_tstates_and_flags( symbol, state->edges_through_symbol, tstates,
 			   flags );
 
     state->edges_through_symbol++;
-    if( state->edges_through_symbol == table->max_pulses    ||
-	symbol->lengths[ state->edges_through_symbol ] == 0    ) {
+    if( !*tstates || state->edges_through_symbol == table->max_pulses ||
+        symbol->lengths[ state->edges_through_symbol ] == 0 ) {
       state->edges_through_symbol = 0;
       if( ++state->symbols_through_run == block->pilot_repeats[ state->run ] ) {
 	state->symbols_through_run = 0;
 	if( ++state->run == table->symbols_in_block ) {
-	  /* A data table with no symbols leaves data_table.symbols == NULL;
-	     entering DATA1 would then dereference a NULL symbol table (and
-	     block->data). Skip straight to the tail pause instead. */
-	  if( block->data_table.symbols == NULL || block->data == NULL ) {
-	    state->state = LIBSPECTRUM_TAPE_STATE_PAUSE;
-	  } else {
+          if( block->data_table.symbols_in_block ) {
 	    state->state = LIBSPECTRUM_TAPE_STATE_DATA1;
 	    state->bits_through_byte = 0;
 	    state->bytes_through_stream = 0;
 	    state->symbols_through_stream = 0;
 	    state->current_byte = block->data[ 0 ];
 	    state->current_symbol = get_generalised_data_symbol( block, state );
-	  }
+          } else {
+            state->state = LIBSPECTRUM_TAPE_STATE_PAUSE;
+          }
 	}
       }
     }
@@ -1048,26 +1361,14 @@ generalised_data_edge( libspectrum_tape_generalised_data_block *block,
 
   case LIBSPECTRUM_TAPE_STATE_DATA1:
     table = &( block->data_table );
-    /* Defend against a malformed block that reached DATA1 without a data
-       symbol table (see the PILOT transition above), and against a symbol
-       index that the bit stream decoded outside the alphabet: ASD need not be
-       a power of two, so ceil( log2( ASD ) ) bits can address past the end of
-       the table for any ASD that is not one. */
-    if( table->symbols == NULL ||
-	state->current_symbol >= table->symbols_in_table ) {
-      state->state = LIBSPECTRUM_TAPE_STATE_PAUSE;
-      *tstates = block->pause_tstates;
-      do_tail_pause( tstates, end_of_block, flags );
-      break;
-    }
     symbol = &( table->symbols[ state->current_symbol ] );
 
     set_tstates_and_flags( symbol, state->edges_through_symbol, tstates,
 			   flags );
 
     state->edges_through_symbol++;
-    if( state->edges_through_symbol == table->max_pulses    ||
-	symbol->lengths[ state->edges_through_symbol ] == 0    ) {
+    if( !*tstates || state->edges_through_symbol == table->max_pulses ||
+        symbol->lengths[ state->edges_through_symbol ] == 0 ) {
       if( ++state->symbols_through_stream == table->symbols_in_block ) {
 	state->state = LIBSPECTRUM_TAPE_STATE_PAUSE;
       } else {
@@ -1093,18 +1394,18 @@ generalised_data_edge( libspectrum_tape_generalised_data_block *block,
 }
 
 static libspectrum_error
-jump_blocks( libspectrum_tape *tape, int offset )
+jump_blocks( libspectrum_tape *tape, libspectrum_tape_block_state *it,
+             int offset )
 {
   gint current_position; GSList *new_block;
 
-  current_position =
-    g_slist_position( tape->blocks, tape->state.current_block );
+  current_position = g_slist_position( tape->blocks, it->current_block );
   if( current_position == -1 ) return LIBSPECTRUM_ERROR_LOGIC;
 
   new_block = g_slist_nth( tape->blocks, current_position + offset );
   if( new_block == NULL ) return LIBSPECTRUM_ERROR_CORRUPT;
 
-  tape->state.current_block = new_block;
+  it->current_block = new_block;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -1114,30 +1415,35 @@ jump_blocks( libspectrum_tape *tape, int offset )
 static libspectrum_error
 rle_pulse_edge( libspectrum_tape_rle_pulse_block *block,
                 libspectrum_tape_rle_pulse_block_state *state,
-		libspectrum_dword *tstates, int *end_of_block )
+		libspectrum_dword *tstates, end_of_block_t *end_of_block )
 {
+  libspectrum_dword samples;
+
   if( block->data[state->index] ) {
-
-    *tstates = block->scale * block->data[ state->index++ ];
-
+    samples = block->data[ state->index++ ];
   } else {
-
     if( state->index + 5 > block->length ) {
       libspectrum_print_error( LIBSPECTRUM_ERROR_LOGIC,
-			       "rle_pulse_edge: file is truncated\n" );
+                               "rle_pulse_edge: file is truncated\n" );
       return LIBSPECTRUM_ERROR_LOGIC;
     }
-
-    *tstates = block->scale *
-      ( (libspectrum_dword)block->data[ state->index + 1 ]       |
-        (libspectrum_dword)block->data[ state->index + 2 ] << 8  |
-        (libspectrum_dword)block->data[ state->index + 3 ] << 16 |
-        (libspectrum_dword)block->data[ state->index + 4 ] << 24   );
+    samples = libspectrum_read_dword_le( block->data + state->index + 1 );
     state->index += 5;
-
   }
 
-  if( state->index == block->length ) *end_of_block = 1;
+  if( block->sample_rate ) {
+    libspectrum_qword total = (libspectrum_qword)samples * 3500000 +
+                              state->remainder;
+    if( total / block->sample_rate > UINT32_MAX ) return LIBSPECTRUM_ERROR_INVALID;
+    *tstates = total / block->sample_rate;
+    state->remainder = total % block->sample_rate;
+  } else {
+    libspectrum_qword duration = (libspectrum_qword)block->scale * samples;
+    if( duration > UINT32_MAX ) return LIBSPECTRUM_ERROR_INVALID;
+    *tstates = duration;
+  }
+
+  if( state->index == block->length ) *end_of_block = END_OF_BLOCK_NORMAL;
 
   return LIBSPECTRUM_ERROR_NONE;
 }
@@ -1145,7 +1451,8 @@ rle_pulse_edge( libspectrum_tape_rle_pulse_block *block,
 static libspectrum_error
 pulse_sequence_edge( libspectrum_tape_pulse_sequence_block *block,
                      libspectrum_tape_pulse_sequence_block_state *state,
-                     libspectrum_dword *tstates, int *end_of_block, int *flags )
+                     libspectrum_dword *tstates, end_of_block_t *end_of_block,
+                     int *flags )
 {
   int new_level = state->level;
   /* Get the length of this edge */
@@ -1161,7 +1468,7 @@ pulse_sequence_edge( libspectrum_tape_pulse_sequence_block *block,
       /* Was that the last block available? */
       if( state->index >= block->count ) {
         /* Next block */
-        (*end_of_block) = 1;
+        (*end_of_block) = END_OF_BLOCK_NORMAL;
       } else {
         /* Next pulse block */
         state->pulse_count = 0;
@@ -1173,9 +1480,8 @@ pulse_sequence_edge( libspectrum_tape_pulse_sequence_block *block,
     *flags |= new_level ? LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH :
                           LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
     state->level = new_level;
-  } else if( !(*tstates) ) {
-    /* If the net effect of this edge was 0 tstates and no level change, it was
-       much ado about nothing */
+  } else {
+    /* Zero pulses can cancel the transition before a timed pulse too. */
     *flags |= LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
   }
 
@@ -1205,7 +1511,8 @@ libspectrum_tape_data_block_next_bit( libspectrum_tape_data_block *block,
     /* If we're looking at the last byte, take account of the fact it
        may have less than 8 bits in it */
     if( state->bytes_through_block == block->length-1 ) {
-      state->bits_through_byte = 8 - block->bits_in_last_byte;
+      state->bits_through_byte = 8 - valid_used_bits(
+        block->bits_in_last_byte );
     } else {
       state->bits_through_byte = 0;
     }
@@ -1229,7 +1536,8 @@ libspectrum_tape_data_block_next_bit( libspectrum_tape_data_block *block,
 static libspectrum_error
 data_block_edge( libspectrum_tape_data_block *block,
                  libspectrum_tape_data_block_state *state,
-		 libspectrum_dword *tstates, int *end_of_block, int *flags )
+		 libspectrum_dword *tstates, end_of_block_t *end_of_block,
+		 int *flags )
 {
   int error;
 
@@ -1309,12 +1617,22 @@ libspectrum_tape_select_next_block( libspectrum_tape *tape )
   if( !block )
     block = libspectrum_tape_iterator_init( &(tape->state.current_block), tape );
 
+  tape->state.loop_block = NULL;
+  tape->state.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+  tape->state.force_low_level = 1;
   if( libspectrum_tape_block_init( block, &(tape->state) ) )
     return NULL;
 
   return block;
 }
   
+/* Return the total number of blocks in the tape. */
+size_t
+libspectrum_tape_count( const libspectrum_tape *tape )
+{
+  return (size_t)g_slist_length( tape->blocks );
+}
+
 /* Get the position on the tape of the current block */
 libspectrum_error
 libspectrum_tape_position( int *n, libspectrum_tape *tape )
@@ -1349,6 +1667,9 @@ libspectrum_tape_nth_block( libspectrum_tape *tape, int n )
   }
 
   tape->state.current_block = new_block;
+  tape->state.loop_block = NULL;
+  tape->state.signal_level = LIBSPECTRUM_TAPE_SIGNAL_LOW;
+  tape->state.force_low_level = 1;
 
   error = libspectrum_tape_block_init( tape->state.current_block->data,
                                        &(tape->state) );
@@ -1357,10 +1678,17 @@ libspectrum_tape_nth_block( libspectrum_tape *tape, int n )
   return LIBSPECTRUM_ERROR_NONE;
 }
 
-void
+libspectrum_error
 libspectrum_tape_append_block( libspectrum_tape *tape,
 			       libspectrum_tape_block *block )
 {
+  libspectrum_error error;
+
+  error = tape_attach_block( tape, block, __func__ );
+  if( error ) return error;
+
+  tape->generation++;
+
   if( tape->blocks == NULL ) {
     tape->blocks = g_slist_append( tape->blocks, (gpointer)block );
     tape->last_block = tape->blocks;
@@ -1376,12 +1704,15 @@ libspectrum_tape_append_block( libspectrum_tape *tape,
     tape->state.current_block = tape->blocks;
     libspectrum_tape_block_init( tape->blocks->data, &(tape->state) );
   }
+
+  return LIBSPECTRUM_ERROR_NONE;
 }
 
 void
 libspectrum_tape_remove_block( libspectrum_tape *tape,
 			       libspectrum_tape_iterator it )
 {
+  tape->generation++;
   if( it->data ) libspectrum_tape_block_free( it->data );
   tape->blocks = g_slist_delete_link( tape->blocks, it );
   tape->last_block = g_slist_last( tape->blocks );
@@ -1392,111 +1723,76 @@ libspectrum_tape_insert_block( libspectrum_tape *tape,
 			       libspectrum_tape_block *block,
 			       size_t position )
 {
+  libspectrum_error error;
+
+  error = tape_attach_block( tape, block, __func__ );
+  if( error ) return error;
+
+  tape->generation++;
   tape->blocks = g_slist_insert( tape->blocks, block, position );
   tape->last_block = g_slist_last( tape->blocks );
+
+  /* If we previously didn't have a tape loaded, point to the first block */
+  if( !tape->state.current_block ) {
+    tape->state.current_block = tape->blocks;
+    libspectrum_tape_block_init( tape->blocks->data, &(tape->state) );
+  }
 
   return LIBSPECTRUM_ERROR_NONE;
 }
 
-libspectrum_error
-libspectrum_tape_block_description( char *buffer, size_t length,
-	                            libspectrum_tape_block *block )
+static const char *
+tape_block_description( libspectrum_tape_type type )
 {
-  switch( block->type ) {
-  case LIBSPECTRUM_TAPE_BLOCK_ROM:
-    strncpy( buffer, "Standard Speed Data", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_TURBO:
-    strncpy( buffer, "Turbo Speed Data", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_PURE_TONE:
-    strncpy( buffer, "Pure Tone", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_PULSES:
-    strncpy( buffer, "List of Pulses", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA:
-    strncpy( buffer, "Pure Data", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA:
-    strncpy( buffer, "Raw Data", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA:
-    strncpy( buffer, "Generalised Data", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_PAUSE:
-    strncpy( buffer, "Pause", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_GROUP_START:
-    strncpy( buffer, "Group Start", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_GROUP_END:
-    strncpy( buffer, "Group End", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_JUMP:
-    strncpy( buffer, "Jump", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_LOOP_START:
-    strncpy( buffer, "Loop Start Block", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_LOOP_END:
-    strncpy( buffer, "Loop End", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_SELECT:
-    strncpy( buffer, "Select", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_STOP48:
-    strncpy( buffer, "Stop Tape If In 48K Mode", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL:
-    strncpy( buffer, "Set Signal Level", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_COMMENT:
-    strncpy( buffer, "Comment", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_MESSAGE:
-    strncpy( buffer, "Message", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO:
-    strncpy( buffer, "Archive Info", length );
-    break;
-  case LIBSPECTRUM_TAPE_BLOCK_HARDWARE:
-    strncpy( buffer, "Hardware Information", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_CUSTOM:
-    strncpy( buffer, "Custom Info", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
-    strncpy( buffer, "RLE Pulse", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE:
-    strncpy( buffer, "Pulse Sequence", length );
-    break;
-
-  case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK:
-    strncpy( buffer, "Data Block", length );
-    break;
-
-  default:
-    libspectrum_print_error(
-      LIBSPECTRUM_ERROR_LOGIC,
-      "libspectrum_tape_block_description: unknown block type 0x%02x",
-      block->type
-    );
-    return LIBSPECTRUM_ERROR_LOGIC;
+  switch( type ) {
+  case LIBSPECTRUM_TAPE_BLOCK_ROM:              return "Standard Speed Data";
+  case LIBSPECTRUM_TAPE_BLOCK_TURBO:            return "Turbo Speed Data";
+  case LIBSPECTRUM_TAPE_BLOCK_PURE_TONE:        return "Pure Tone";
+  case LIBSPECTRUM_TAPE_BLOCK_PULSES:           return "List of Pulses";
+  case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA:        return "Pure Data";
+  case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA:         return "Raw Data";
+  case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA: return "Generalised Data";
+  case LIBSPECTRUM_TAPE_BLOCK_PAUSE:            return "Pause";
+  case LIBSPECTRUM_TAPE_BLOCK_GROUP_START:      return "Group Start";
+  case LIBSPECTRUM_TAPE_BLOCK_GROUP_END:        return "Group End";
+  case LIBSPECTRUM_TAPE_BLOCK_JUMP:             return "Jump";
+  case LIBSPECTRUM_TAPE_BLOCK_LOOP_START:       return "Loop Start Block";
+  case LIBSPECTRUM_TAPE_BLOCK_LOOP_END:         return "Loop End";
+  case LIBSPECTRUM_TAPE_BLOCK_SELECT:           return "Select";
+  case LIBSPECTRUM_TAPE_BLOCK_STOP48:           return "Stop Tape If In 48K Mode";
+  case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL: return "Set Signal Level";
+  case LIBSPECTRUM_TAPE_BLOCK_COMMENT:          return "Comment";
+  case LIBSPECTRUM_TAPE_BLOCK_MESSAGE:          return "Message";
+  case LIBSPECTRUM_TAPE_BLOCK_ARCHIVE_INFO:     return "Archive Info";
+  case LIBSPECTRUM_TAPE_BLOCK_HARDWARE:         return "Hardware Information";
+  case LIBSPECTRUM_TAPE_BLOCK_CUSTOM:           return "Custom Info";
+  case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW:          return "CSW Recording";
+  case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:        return "RLE Pulse";
+  case LIBSPECTRUM_TAPE_BLOCK_PULSE_SEQUENCE:   return "Pulse Sequence";
+  case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK:       return "Data Block";
+  case LIBSPECTRUM_TAPE_BLOCK_CONCAT:           return "Glue Block";
   }
 
-  buffer[ length-1 ] = '\0';
-  return LIBSPECTRUM_ERROR_NONE;
+  return NULL;
+}
+
+libspectrum_error
+libspectrum_tape_block_description( char *buffer, size_t length,
+	                            const libspectrum_tape_block *block )
+{
+  const char *description = tape_block_description( block->type );
+
+  if( description ) {
+    snprintf( buffer, length, "%s", description );
+    return LIBSPECTRUM_ERROR_NONE;
+  }
+
+  libspectrum_print_error(
+    LIBSPECTRUM_ERROR_LOGIC,
+    "libspectrum_tape_block_description: unknown block type 0x%02x",
+    block->type
+  );
+  return LIBSPECTRUM_ERROR_LOGIC;
 }
 
 /* Given a tape file, attempt to guess which sort of hardware it should run
@@ -1632,6 +1928,13 @@ libspectrum_tape_state( libspectrum_tape *tape )
 {
   libspectrum_tape_block *block =
     libspectrum_tape_iterator_current( tape->state.current_block );
+  if( !block ) {
+    libspectrum_print_error(
+      LIBSPECTRUM_ERROR_INVALID,
+      "libspectrum_tape_state: tape has no current block"
+    );
+    return LIBSPECTRUM_TAPE_STATE_INVALID;
+  }
   switch( block->type ) {
 
     case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: return tape->state.block_state.pure_data.state;
@@ -1646,27 +1949,4 @@ libspectrum_tape_state( libspectrum_tape *tape )
       );
       return LIBSPECTRUM_TAPE_STATE_INVALID;
   }
-}
-
-libspectrum_error
-libspectrum_tape_set_state( libspectrum_tape *tape, libspectrum_tape_state_type state )
-{
-  libspectrum_tape_block *block =
-    libspectrum_tape_iterator_current( tape->state.current_block );
-  switch( block->type ) {
-
-    case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: tape->state.block_state.pure_data.state = state; break;
-    case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: tape->state.block_state.raw_data.state = state; break;
-    case LIBSPECTRUM_TAPE_BLOCK_ROM: tape->state.block_state.rom.state = state; break;
-    case LIBSPECTRUM_TAPE_BLOCK_TURBO: tape->state.block_state.turbo.state = state; break;
-
-    default:
-      libspectrum_print_error(
-        LIBSPECTRUM_ERROR_INVALID,
-        "invalid current block type 0x%2x in tape given to %s", block->type, __func__
-      );
-      return LIBSPECTRUM_ERROR_INVALID;
-  }
-
-  return LIBSPECTRUM_ERROR_NONE;
 }

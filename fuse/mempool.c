@@ -21,7 +21,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
@@ -29,7 +29,7 @@
 #include <glib.h>
 #endif				/* #ifdef HAVE_LIB_GLIB */
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "fuse.h"
 #include "infrastructure/startup_manager.h"
@@ -37,10 +37,10 @@
 
 static GArray *memory_pools;
 
-const int FUSE_MEMPOOL_UNTRACKED = -1;
+const int MEMPOOL_UNTRACKED = -1;
 
 static int
-fuse_mempool_init( void *context )
+mempool_init( void *context )
 {
   memory_pools = g_array_new( FALSE, FALSE, sizeof( GArray* ) );
 
@@ -48,7 +48,7 @@ fuse_mempool_init( void *context )
 }
 
 int
-fuse_mempool_register_pool( void )
+mempool_register_pool( void )
 {
   GArray *pool = g_array_new( FALSE, FALSE, sizeof( void* ) );
 
@@ -58,11 +58,11 @@ fuse_mempool_register_pool( void )
 }
 
 void*
-fuse_mempool_malloc( int pool, size_t size )
+mempool_malloc( int pool, size_t size )
 {
   void *ptr;
 
-  if( pool == FUSE_MEMPOOL_UNTRACKED ) return libspectrum_malloc( size );
+  if( pool == MEMPOOL_UNTRACKED ) return libspectrum_malloc( size );
 
   if( pool < 0 || pool >= memory_pools->len ) return NULL;
 
@@ -75,11 +75,11 @@ fuse_mempool_malloc( int pool, size_t size )
 }
 
 void *
-fuse_mempool_malloc_n( int pool, size_t nmemb, size_t size )
+mempool_malloc_n( int pool, size_t nmemb, size_t size )
 {
   void *ptr;
 
-  if( pool == FUSE_MEMPOOL_UNTRACKED ) return libspectrum_malloc_n( nmemb, size );
+  if( pool == MEMPOOL_UNTRACKED ) return libspectrum_malloc_n( nmemb, size );
 
   if( pool < 0 || pool >= memory_pools->len ) return NULL;
 
@@ -92,11 +92,16 @@ fuse_mempool_malloc_n( int pool, size_t nmemb, size_t size )
 }
 
 char*
-fuse_mempool_strdup( int pool, const char *string )
+mempool_strdup( int pool, const char *string )
 {
-  size_t length = strlen( string ) + 1;
+  size_t length;
+  char *ptr;
 
-  char *ptr = fuse_mempool_malloc( pool, length );
+  if( !string ) return NULL;
+
+  length = strlen( string ) + 1;
+
+  ptr = mempool_malloc( pool, length );
   if( !ptr ) return NULL;
 
   memcpy( ptr, string, length );
@@ -105,7 +110,7 @@ fuse_mempool_strdup( int pool, const char *string )
 }
 
 void
-fuse_mempool_free( int pool )
+mempool_free( int pool )
 {
   size_t i;
 
@@ -119,7 +124,7 @@ fuse_mempool_free( int pool )
 
 /* Tidy-up function called at end of emulation */
 static void
-fuse_mempool_end( void )
+mempool_end( void )
 {
   int i;
   GArray *pool;
@@ -137,24 +142,24 @@ fuse_mempool_end( void )
 }
 
 void
-fuse_mempool_register_startup( void )
+mempool_register_startup( void )
 {
   startup_manager_module dependencies[] = { STARTUP_MANAGER_MODULE_SETUID };
   startup_manager_register( STARTUP_MANAGER_MODULE_MEMPOOL, dependencies,
-                            ARRAY_SIZE( dependencies ), fuse_mempool_init, NULL,
-                            fuse_mempool_end );
+                            ARRAY_SIZE( dependencies ), mempool_init, NULL,
+                            mempool_end );
 }
 
 /* Unit test helper routines */
 
 int
-fuse_mempool_get_pools( void )
+mempool_get_pools( void )
 {
   return memory_pools->len;
 }
 
 int
-fuse_mempool_get_pool_size( int pool )
+mempool_get_pool_size( int pool )
 {
   return g_array_index( memory_pools, GArray*, pool )->len;
 }

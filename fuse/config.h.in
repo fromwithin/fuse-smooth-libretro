@@ -18,6 +18,9 @@
 /* DirectX 7 or higher is required */
 #undef DIRECTSOUND_VERSION
 
+/* Defined if development automation is enabled */
+#undef ENABLE_AUTOMATION
+
 /* Define copyright of Fuse */
 #undef FUSE_COPYRIGHT
 
@@ -27,7 +30,13 @@
 /* Define version information for win32 executables */
 #undef FUSE_RC_VERSION
 
-/* Define to 1 if you have the `dirname' function. */
+/* Testing build information */
+#undef FUSE_TEST_BUILD
+
+/* Testing warning line */
+#undef FUSE_TEST_LINE
+
+/* Define to 1 if you have the 'dirname' function. */
 #undef HAVE_DIRNAME
 
 /* Define to 1 if you have the <dlfcn.h> header file. */
@@ -36,13 +45,13 @@
 /* Defined if we've got enough memory to compile z80_ops.c */
 #undef HAVE_ENOUGH_MEMORY
 
-/* Define to 1 if you have the `fsync' function. */
+/* Define to 1 if you have the 'fsync' function. */
 #undef HAVE_FSYNC
 
-/* Define to 1 if you have the `geteuid' function. */
+/* Define to 1 if you have the 'geteuid' function. */
 #undef HAVE_GETEUID
 
-/* Define to 1 if you have the `getopt_long' function. */
+/* Define to 1 if you have the 'getopt_long' function. */
 #undef HAVE_GETOPT_LONG
 
 /* Defined if gpm in use */
@@ -51,13 +60,10 @@
 /* Define to 1 if you have the <inttypes.h> header file. */
 #undef HAVE_INTTYPES_H
 
-/* Define to 1 if you have the <jsw.h> header file. */
-#undef HAVE_JSW_H
-
 /* Define to 1 if you have the <libgen.h> header file. */
 #undef HAVE_LIBGEN_H
 
-/* Define to 1 if you have the `m' library (-lm). */
+/* Define to 1 if you have the 'm' library (-lm). */
 #undef HAVE_LIBM
 
 /* Defined if we've got GLib */
@@ -66,14 +72,14 @@
 /* Defined if we've got libxml2 */
 #undef HAVE_LIB_XML2
 
-/* Define to 1 if you have the <memory.h> header file. */
-#undef HAVE_MEMORY_H
-
 /* Define if you have POSIX threads libraries and header files. */
 #undef HAVE_PTHREAD
 
 /* Have PTHREAD_PRIO_INHERIT. */
 #undef HAVE_PTHREAD_PRIO_INHERIT
+
+/* Define to 1 if you have the 'sem_timedwait' function. */
+#undef HAVE_SEM_TIMEDWAIT
 
 /* Define to 1 if you have the <siginfo.h> header file. */
 #undef HAVE_SIGINFO_H
@@ -81,11 +87,17 @@
 /* Define to 1 if you have the <stdint.h> header file. */
 #undef HAVE_STDINT_H
 
+/* Define to 1 if you have the <stdio.h> header file. */
+#undef HAVE_STDIO_H
+
 /* Define to 1 if you have the <stdlib.h> header file. */
 #undef HAVE_STDLIB_H
 
 /* Define to 1 if you have the <strings.h> header file. */
 #undef HAVE_STRINGS_H
+
+/* Define if your system has strcasecmp() in strings.h */
+#undef HAVE_STRINGS_STRCASECMP
 
 /* Define to 1 if you have the <string.h> header file. */
 #undef HAVE_STRING_H
@@ -151,13 +163,18 @@
 /* Location of the ROM images */
 #undef ROMSDIR
 
-/* The size of `long', as computed by sizeof. */
+/* The size of 'long', as computed by sizeof. */
 #undef SIZEOF_LONG
 
 /* Defined if the sound code uses a fifo */
 #undef SOUND_FIFO
 
-/* Define to 1 if you have the ANSI C header files. */
+/* Defined for exact PCM production admission */
+#undef SOUND_PCM_ADMISSION
+
+/* Define to 1 if all of the C89 standard headers exist (not just the ones
+   required in a freestanding environment). This macro is provided for
+   backward compatibility; new code need not use it. */
 #undef STDC_HEADERS
 
 /* Defined if framebuffer UI in use */
@@ -169,11 +186,8 @@
 /* Defined if null UI is in use */
 #undef UI_NULL
 
-/* Defined if the SDL UI in use */
-#undef UI_SDL
-
-/* Defined if svgalib UI in use */
-#undef UI_SVGA
+/* Defined if the SDL 2 UI is in use */
+#undef UI_SDL2
 
 /* Defined if Wii UI in use */
 #undef UI_WII
@@ -217,18 +231,9 @@
 /* Define to 1 if the X Window System is missing or not being used. */
 #undef X_DISPLAY_MISSING
 
-/* Define to 1 if `lex' declares `yytext' as a `char *' by default, not a
-   `char[]'. */
+/* Define to 1 if 'lex' declares 'yytext' as a 'char *' by default, not a
+   'char[]'. */
 #undef YYTEXT_POINTER
 
 /* Internet Explorer 5.01 or higher is required */
 #undef _WIN32_IE
-
-/* Define to empty if `const' does not conform to ANSI C. */
-#undef const
-
-/* Define to `__inline__' or `__inline' if that's what the C compiler
-   calls it, or to nothing if 'inline' is not supported under any name.  */
-#ifndef __cplusplus
-#undef inline
-#endif

@@ -1,5 +1,5 @@
 /* opus.h: Routines for handling the Opus Discovery interface
-   Copyright (c) 2005-2013 Stuart Brady, Fredrick Meunier
+   Copyright (c) 2005-2021 Stuart Brady, Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@
 #ifndef FUSE_OPUS_H
 #define FUSE_OPUS_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "fdd.h"
 

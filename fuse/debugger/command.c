@@ -1,5 +1,6 @@
 /* command.c: Parse a debugger command
-   Copyright (c) 2002-2015 Philip Kendall
+   Copyright (c) 2002-2017 Philip Kendall
+   Copyright (c) 2026 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -21,7 +22,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -42,7 +43,6 @@ static char *command_buffer = NULL;
 static char *command_ptr;
 
 int yyparse( void );
-int yywrap( void );
 
 /* Evaluate the debugger command given in 'command' */
 void
@@ -61,17 +61,9 @@ debugger_command_evaluate( const char *command )
   yyparse();
 
   /* And free any memory we allocated while parsing */
-  fuse_mempool_free( debugger_memory_pool );
+  mempool_free( debugger_memory_pool );
 
   ui_debugger_update();
-}
-
-/* Utility functions called from the flex scanner */
-
-int
-yywrap( void )
-{
-  return 1;
 }
 
 /* Called to get up to 'max_size' bytes of the command to be parsed */

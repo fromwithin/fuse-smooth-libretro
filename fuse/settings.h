@@ -41,6 +41,16 @@ typedef struct settings_info {
    int bw_tv;
    int competition_code;
    int competition_mode;
+   int composite_filter_artifacts;
+   int composite_filter_bleed;
+   int composite_filter_brightness;
+   int composite_filter_contrast;
+   int composite_filter_fringing;
+   int composite_filter_gamma;
+   int composite_filter_hue;
+   int composite_filter_resolution;
+   int composite_filter_saturation;
+   int composite_filter_sharpness;
    int confirm_actions;
    int covox;
   char *dck_file;
@@ -49,6 +59,7 @@ typedef struct settings_info {
    int didaktik80;
   char *didaktik80disk_file;
    int disciple;
+   int disciple_inhibit;
   char *discipledisk_file;
    int disk_ask_merge;
   char *disk_try_merge;
@@ -89,7 +100,6 @@ typedef struct settings_info {
    int issue2;
    int joy_kempston;
    int joy_prompt;
-  char *joystick_1;
    int joystick_1_fire_1;
    int joystick_1_fire_10;
    int joystick_1_fire_11;
@@ -106,7 +116,6 @@ typedef struct settings_info {
    int joystick_1_fire_8;
    int joystick_1_fire_9;
    int joystick_1_output;
-  char *joystick_2;
    int joystick_2_fire_1;
    int joystick_2_fire_10;
    int joystick_2_fire_11;
@@ -153,7 +162,6 @@ typedef struct settings_info {
    int multiface3;
    int opus;
   char *opusdisk_file;
-   int pal_tv2x;
   char *phantom_typist_mode;
   char *playback_file;
    int plus3_detect_speedlock;
@@ -225,7 +233,6 @@ typedef struct settings_info {
   char *rs232_tx;
    int rzx_autosaves;
    int rzx_compression;
-  char *sdl_fullscreen_mode;
    int simpleide_active;
   char *simpleide_master_file;
   char *simpleide_slave_file;
@@ -234,7 +241,6 @@ typedef struct settings_info {
   char *snet;
    int sound;
   char *sound_device;
-   int sound_force_8bit;
    int sound_freq;
    int sound_load;
   char *speaker_type;
@@ -247,8 +253,6 @@ typedef struct settings_info {
   char *start_scaler_mode;
    int statusbar;
   char *stereo_ay;
-   int strict_aspect_hint;
-  char *svga_modes;
   char *tape_file;
    int tape_traps;
   char *teletext_addr_1;

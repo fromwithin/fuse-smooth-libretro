@@ -1,5 +1,5 @@
 # snap_accessors.txt: simple accessors for libspectrum_snap
-# Copyright (c) 2003-2016 Philip Kendall
+# Copyright (c) 2003-2023 Philip Kendall
 
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -79,12 +79,6 @@ libspectrum_byte out_plus3_memoryport 0 0x08 /* Used for both the +3's and the S
 
 libspectrum_byte out_ay_registerport 0 0x0e
 libspectrum_byte ay_registers 16
-
-/* TurboSound: second AY-3-8912 chip (fuse-libretro only) */
-int turbosound_active
-libspectrum_byte out_ay2_registerport
-libspectrum_byte ay2_registers 16
-libspectrum_byte out_ay2_active_chip
 
 /* Timex-specific bits */
 libspectrum_byte out_scld_hsr

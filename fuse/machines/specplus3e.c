@@ -21,7 +21,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include "machines.h"
 #include "machines_periph.h"
@@ -32,7 +32,7 @@
 #include "specplus3.h"
 #include "ui/ui.h"
 
-static int specplus3e_reset( void );
+static int specplus3e_reset( int hard_reset, libspectrum_snap *snap );
 extern upd_fdc *specplus3_fdc;
 
 int
@@ -49,7 +49,7 @@ specplus3e_init( fuse_machine_info *machine )
   machine->ram.contend_delay_no_mreq = spectrum_contend_delay_none;
   machine->ram.valid_pages	     = 8;
 
-  machine->unattached_port = spectrum_unattached_port_amstrad;
+  machine->unattached_port = spectrum_unattached_port_none;
 
   machine->shutdown = specplus3_shutdown;
 
@@ -59,24 +59,24 @@ specplus3e_init( fuse_machine_info *machine )
 }
 
 static int
-specplus3e_reset( void )
+specplus3e_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_plus3e_0,
-                            settings_default.rom_plus3e_0, 0x4000 );
+                            settings_default.rom_plus3e_0, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 1, settings_current.rom_plus3e_1,
-                            settings_default.rom_plus3e_1, 0x4000 );
+                            settings_default.rom_plus3e_1, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 2, settings_current.rom_plus3e_2,
-                            settings_default.rom_plus3e_2, 0x4000 );
+                            settings_default.rom_plus3e_2, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 3, settings_current.rom_plus3e_3,
-                            settings_default.rom_plus3e_3, 0x4000 );
+                            settings_default.rom_plus3e_3, 0x4000, snap );
   if( error ) return error;
 
-  error = specplus3_plus2a_common_reset();
+  error = specplus3_plus2a_common_reset( hard_reset );
   if( error ) return error;
 
   periph_clear();
@@ -86,7 +86,7 @@ specplus3e_reset( void )
 
   periph_update();
 
-  specplus3_765_reset();
+  specplus3_765_reset( hard_reset );
   specplus3_menu_items();
 
   spec48_common_display_setup();

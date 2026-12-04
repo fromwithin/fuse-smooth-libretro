@@ -22,7 +22,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 #include <string.h>
 
 #ifdef HAVE_LIB_GLIB
@@ -54,23 +54,9 @@ ui_media_drive_register( ui_media_drive_info_t *drive )
   return 0;
 }
 
-static void
-close_drive_disk( gpointer data, gpointer user_data GCC_UNUSED )
-{
-  ui_media_drive_info_t *drive = data;
-
-  if( drive->fdd ) disk_close( &drive->fdd->disk );
-}
-
 void
 ui_media_drive_end( void )
 {
-  /* Only ui_media_drive_do_eject() ever closed a disk, so one left in a
-     drive at shutdown had its image buffer abandoned - a megabyte or so
-     per +3 disk. Harmless in a process that is about to exit, but a
-     libretro core tears the machine down and rebuilds it every time
-     content is loaded. */
-  g_slist_foreach( registered_drives, close_drive_disk, NULL );
   g_slist_free( registered_drives );
   registered_drives = NULL;
 }
@@ -350,8 +336,25 @@ int
 ui_media_drive_insert( const ui_media_drive_info_t *drive,
                        const char *filename, int autoload )
 {
+  utils_file file;
+  int error;
+
+  if( !filename ) return ui_media_drive_insert_file( drive, NULL, autoload );
+
+  utils_file_init( &file, filename );
+  if( utils_file_read( &file ) ) return 1;
+  error = ui_media_drive_insert_file( drive, &file, autoload );
+  utils_file_free( &file );
+  return error;
+}
+
+int
+ui_media_drive_insert_file( const ui_media_drive_info_t *drive,
+                            const utils_file *file, int autoload )
+{
   int error;
   const fdd_params_t *dt;
+  const char *filename = file ? file->filename : NULL;
 
   /* Eject any disk already in the drive */
   if( drive->fdd->loaded ) {
@@ -361,8 +364,8 @@ ui_media_drive_insert( const ui_media_drive_info_t *drive,
   }
 
   if( filename ) {
-    error = disk_open( &drive->fdd->disk, filename, 0,
-                       DISK_TRY_MERGE( drive->fdd->fdd_heads ) );
+    error = disk_open_loaded( &drive->fdd->disk, file, 0,
+                              DISK_TRY_MERGE( drive->fdd->fdd_heads ) );
     if( error != DISK_OK ) {
       ui_error( UI_ERROR_ERROR, "Failed to open disk image: %s",
                 disk_strerror( error ) );

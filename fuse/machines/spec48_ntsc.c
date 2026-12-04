@@ -21,11 +21,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <stdio.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "machine.h"
 #include "machines.h"
@@ -36,7 +36,7 @@
 #include "spec48.h"
 #include "spectrum.h"
 
-static int spec48_ntsc_reset( void );
+static int spec48_ntsc_reset( int hard_reset, libspectrum_snap *snap );
 
 int spec48_ntsc_init( fuse_machine_info *machine )
 {
@@ -62,12 +62,12 @@ int spec48_ntsc_init( fuse_machine_info *machine )
 }
 
 static int
-spec48_ntsc_reset( void )
+spec48_ntsc_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_48,
-                            settings_default.rom_48, 0x4000 );
+                            settings_default.rom_48, 0x4000, snap );
   if( error ) return error;
 
   periph_clear();
@@ -79,5 +79,5 @@ spec48_ntsc_reset( void )
 
   spec48_common_display_setup();
 
-  return spec48_common_reset();
+  return spec48_common_reset( hard_reset );
 }

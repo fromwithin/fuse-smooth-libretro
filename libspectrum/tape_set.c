@@ -1,5 +1,5 @@
 /* tape_set.c: 'set' functions for libspectrum_tape_block
-   Copyright (c) 2003 Philip Kendall
+   Copyright (c) 2003,2021 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -43,6 +43,7 @@ libspectrum_tape_block_set_bit_length( libspectrum_tape_block *block, libspectru
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -62,6 +63,7 @@ libspectrum_tape_block_set_bit0_length( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -81,6 +83,7 @@ libspectrum_tape_block_set_bit1_length( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -102,6 +105,7 @@ libspectrum_tape_block_set_bits_in_last_byte( libspectrum_tape_block *block, siz
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -120,6 +124,7 @@ libspectrum_tape_block_set_bits_per_data_symbol( libspectrum_tape_block *block, 
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -145,6 +150,7 @@ libspectrum_tape_block_set_count( libspectrum_tape_block *block, size_t count )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -159,6 +165,7 @@ libspectrum_tape_block_set_data( libspectrum_tape_block *block, libspectrum_byte
     case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: block->types.pure_data.data = data; break;
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: block->types.raw_data.data = data; break;
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: block->types.rle_pulse.data = data; break;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.rle.data = data; break;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: block->types.rom.data = data; break;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: block->types.turbo.data = data; break;
 
@@ -170,6 +177,7 @@ libspectrum_tape_block_set_data( libspectrum_tape_block *block, libspectrum_byte
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -183,6 +191,7 @@ libspectrum_tape_block_set_data_length( libspectrum_tape_block *block, size_t da
     case LIBSPECTRUM_TAPE_BLOCK_PURE_DATA: block->types.pure_data.length = data_length; break;
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: block->types.raw_data.length = data_length; break;
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: block->types.rle_pulse.length = data_length; break;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.rle.length = data_length; break;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: block->types.rom.length = data_length; break;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: block->types.turbo.length = data_length; break;
 
@@ -194,6 +203,7 @@ libspectrum_tape_block_set_data_length( libspectrum_tape_block *block, size_t da
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -212,6 +222,7 @@ libspectrum_tape_block_set_data_table( libspectrum_tape_block *block, libspectru
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -231,6 +242,7 @@ libspectrum_tape_block_set_ids( libspectrum_tape_block *block, int *ids )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -249,6 +261,7 @@ libspectrum_tape_block_set_offset( libspectrum_tape_block *block, int offset )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -267,6 +280,7 @@ libspectrum_tape_block_set_offsets( libspectrum_tape_block *block, int *offsets 
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -282,6 +296,7 @@ libspectrum_tape_block_set_pause( libspectrum_tape_block *block, libspectrum_dwo
     case LIBSPECTRUM_TAPE_BLOCK_RAW_DATA: block->types.raw_data.pause = pause; break;
     case LIBSPECTRUM_TAPE_BLOCK_ROM: block->types.rom.pause = pause; break;
     case LIBSPECTRUM_TAPE_BLOCK_TURBO: block->types.turbo.pause = pause; break;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.pause = pause; break;
 
     default:
       libspectrum_print_error(
@@ -291,6 +306,7 @@ libspectrum_tape_block_set_pause( libspectrum_tape_block *block, libspectrum_dwo
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -299,6 +315,7 @@ libspectrum_tape_block_set_pause_tstates( libspectrum_tape_block *block, libspec
 {
   switch( block->type ) {
 
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.pause_tstates = pause_tstates; break;
     case LIBSPECTRUM_TAPE_BLOCK_GENERALISED_DATA: block->types.generalised_data.pause_tstates = pause_tstates; break;
     case LIBSPECTRUM_TAPE_BLOCK_MESSAGE: block->types.message.time_tstates = pause_tstates; break;
     case LIBSPECTRUM_TAPE_BLOCK_PAUSE: block->types.pause.length_tstates = pause_tstates; break;
@@ -315,6 +332,7 @@ libspectrum_tape_block_set_pause_tstates( libspectrum_tape_block *block, libspec
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -333,6 +351,7 @@ libspectrum_tape_block_set_pilot_length( libspectrum_tape_block *block, libspect
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -351,6 +370,7 @@ libspectrum_tape_block_set_pilot_pulses( libspectrum_tape_block *block, size_t p
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -369,6 +389,7 @@ libspectrum_tape_block_set_pilot_repeats( libspectrum_tape_block *block, libspec
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -387,6 +408,7 @@ libspectrum_tape_block_set_pilot_symbols( libspectrum_tape_block *block, libspec
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -405,6 +427,7 @@ libspectrum_tape_block_set_pilot_table( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -423,6 +446,7 @@ libspectrum_tape_block_set_pulse_length( libspectrum_tape_block *block, libspect
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -432,6 +456,7 @@ libspectrum_tape_block_set_scale( libspectrum_tape_block *block, libspectrum_dwo
   switch( block->type ) {
 
     case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: block->types.rle_pulse.scale = scale; break;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.rle.scale = scale; break;
 
     default:
       libspectrum_print_error(
@@ -441,6 +466,65 @@ libspectrum_tape_block_set_scale( libspectrum_tape_block *block, libspectrum_dwo
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_block_set_sample_rate( libspectrum_tape_block *block, libspectrum_dword sample_rate )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE: block->types.rle_pulse.sample_rate = sample_rate; break;
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.rle.sample_rate = sample_rate; break;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%2x given to %s", block->type, __func__
+      );
+      return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  libspectrum_tape_block_changed( block );
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_block_set_csw_pulses( libspectrum_tape_block *block, libspectrum_dword csw_pulses )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.pulses = csw_pulses; break;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%2x given to %s", block->type, __func__
+      );
+      return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  libspectrum_tape_block_changed( block );
+  return LIBSPECTRUM_ERROR_NONE;
+}
+
+libspectrum_error
+libspectrum_tape_block_set_csw_compression( libspectrum_tape_block *block, libspectrum_byte csw_compression )
+{
+  switch( block->type ) {
+
+    case LIBSPECTRUM_TAPE_BLOCK_TZX_CSW: block->types.tzx_csw.compression = csw_compression; break;
+
+    default:
+      libspectrum_print_error(
+        LIBSPECTRUM_ERROR_INVALID,
+        "invalid block type 0x%2x given to %s", block->type, __func__
+      );
+      return LIBSPECTRUM_ERROR_INVALID;
+  }
+
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -460,6 +544,7 @@ libspectrum_tape_block_set_pulse_lengths( libspectrum_tape_block *block, libspec
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -478,6 +563,7 @@ libspectrum_tape_block_set_pulse_repeats( libspectrum_tape_block *block, size_t 
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -496,6 +582,7 @@ libspectrum_tape_block_set_sync1_length( libspectrum_tape_block *block, libspect
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -514,6 +601,7 @@ libspectrum_tape_block_set_sync2_length( libspectrum_tape_block *block, libspect
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -532,6 +620,7 @@ libspectrum_tape_block_set_tail_length( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -553,6 +642,7 @@ libspectrum_tape_block_set_text( libspectrum_tape_block *block, char* text )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -572,6 +662,7 @@ libspectrum_tape_block_set_texts( libspectrum_tape_block *block, char* *texts )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -590,6 +681,7 @@ libspectrum_tape_block_set_types( libspectrum_tape_block *block, int *types )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -608,6 +700,7 @@ libspectrum_tape_block_set_values( libspectrum_tape_block *block, int *values )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -618,6 +711,11 @@ libspectrum_tape_block_set_level( libspectrum_tape_block *block, int level )
 
     case LIBSPECTRUM_TAPE_BLOCK_PAUSE: block->types.pause.level = level; break;
     case LIBSPECTRUM_TAPE_BLOCK_DATA_BLOCK: block->types.data_block.initial_level = level; break;
+    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:
+      if( level < -1 || level > 1 ) return LIBSPECTRUM_ERROR_INVALID;
+      block->types.rle_pulse.has_initial_level = level != -1;
+      block->types.rle_pulse.initial_level = level == 1;
+      break;
     case LIBSPECTRUM_TAPE_BLOCK_SET_SIGNAL_LEVEL: block->types.set_signal_level.level = level; break;
 
     default:
@@ -628,6 +726,7 @@ libspectrum_tape_block_set_level( libspectrum_tape_block *block, int level )
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -646,6 +745,7 @@ libspectrum_tape_block_set_bit0_pulse_count( libspectrum_tape_block *block, libs
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -664,6 +764,7 @@ libspectrum_tape_block_set_bit1_pulse_count( libspectrum_tape_block *block, libs
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -682,6 +783,7 @@ libspectrum_tape_block_set_bit0_pulses( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -700,6 +802,7 @@ libspectrum_tape_block_set_bit1_pulses( libspectrum_tape_block *block, libspectr
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 

@@ -1,5 +1,5 @@
 /* ui.h: General UI event handling routines
-   Copyright (c) 2000-2015 Philip Kendall
+   Copyright (c) 2000-2017 Philip Kendall
    Copyright (c) 2016 BogDan Vatra
 
    This program is free software; you can redistribute it and/or modify
@@ -31,7 +31,7 @@
 #include <glib.h>
 #endif
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "machines/specplus3.h"
@@ -41,6 +41,7 @@
 #include "peripherals/disk/opus.h"
 #include "peripherals/disk/plusd.h"
 #include "svg.h"
+#include "ui/scaler/scaler.h"
 
 /* The various severities of error level, increasing downwards */
 typedef enum ui_error_level {
@@ -59,12 +60,13 @@ int ui_end(void);
 /* Error handling routines */
 int ui_error( ui_error_level severity, const char *format, ... )
      GCC_PRINTF( 2, 3 );
+int ui_error_console( ui_error_level severity, const char *format, ... )
+     GCC_PRINTF( 2, 3 );
 libspectrum_error ui_libspectrum_error( libspectrum_error error,
 					const char *format, va_list ap )
      GCC_PRINTF( 2, 0 );
 int ui_verror( ui_error_level severity, const char *format, va_list ap )
      GCC_PRINTF( 2, 0 );
-int ui_error_specific( ui_error_level severity, const char *message );
 void ui_error_frame( void );
 
 /* Callbacks used by the debugger */
@@ -90,7 +92,6 @@ typedef enum ui_confirm_save_t {
 
 ui_confirm_save_t ui_confirm_save( const char *format, ... )
      GCC_PRINTF( 1, 2 );
-ui_confirm_save_t ui_confirm_save_specific( const char *message );
 
 /* Confirm whether we want to change a joystick setting */
 typedef enum ui_confirm_joystick_t {
@@ -132,6 +133,7 @@ typedef enum ui_menu_item {
   UI_MENU_ITEM_FILE_MOVIE_RECORDING,
   UI_MENU_ITEM_FILE_MOVIE_PAUSE,
   UI_MENU_ITEM_MACHINE_PROFILER,
+  UI_MENU_ITEM_MACHINE_DISCIPLE_MAGIC_BUTTON,
   UI_MENU_ITEM_MACHINE_MULTIFACE,
   UI_MENU_ITEM_MACHINE_DIDAKTIK80_SNAP,
   UI_MENU_ITEM_MEDIA_CARTRIDGE,
@@ -289,8 +291,25 @@ int ui_tape_browser_update( ui_tape_browser_update_type change,
 
 char *ui_get_open_filename( const char *title );
 char *ui_get_save_filename( const char *title );
-int ui_query( const char *message );
 
+/* Ask the user an OK/Cancel question. Returns non-zero when confirmed. */
+int ui_query( const char *format, ... ) GCC_PRINTF( 1, 2 );
+
+#ifdef USE_WIDGET
+#include "ui/widget/widget.h"
+#define ui_widget_finish() widget_finish()
+#else				/* #ifdef USE_WIDGET */
+#define ui_widget_finish()
+#endif				/* #ifdef USE_WIDGET */
+
+/* Code called at start and end of emulation if widget system is used */
+int ui_widget_init( void );
+int ui_widget_end( void );
+
+/* How many levels deep have we recursed through widgets; -1 => none */
+extern int ui_widget_level;
+
+/* widget system popup the apropriate menu */
 void ui_popup_menu( int native_key );
 
 void ui_widget_keyhandler( int native_key );

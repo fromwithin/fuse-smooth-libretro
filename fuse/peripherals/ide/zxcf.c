@@ -1,5 +1,5 @@
 /* zxcf.c: ZXCF interface routines
-   Copyright (c) 2003-2016 Garry Lancaster, Philip Kendall
+   Copyright (c) 2003-2017 Garry Lancaster, Philip Kendall
    Copyright (c) 2015 Stuart Brady
    Copyright (c) 2016 Sergio Baldoví
 		 
@@ -23,11 +23,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger/debugger.h"
 #include "ide.h"
@@ -38,7 +38,7 @@
 #include "periph.h"
 #include "settings.h"
 #include "ui/ui.h"
-#include "unittests/unittests.h"
+#include "unittests/helpers.h"
 #include "zxcf.h"
 
 /* A 16KB memory chunk accessible by the Z80 when /ROMCS is low */
@@ -298,7 +298,6 @@ static void
 zxcf_from_snapshot( libspectrum_snap *snap )
 {
   size_t i;
-  size_t pages;
 
   if( !libspectrum_snap_zxcf_active( snap ) ) return;
 
@@ -306,13 +305,7 @@ zxcf_from_snapshot( libspectrum_snap *snap )
 
   zxcf_memctl_write( 0x10bf, libspectrum_snap_zxcf_memctl( snap ) );
 
-  /* Clamp as well as validating at the szx read: this walks both
-     libspectrum's zxcf_ram[] and our ZXCFMEM[], and a page count larger
-     than either would memcpy a page through an out-of-range pointer. */
-  pages = libspectrum_snap_zxcf_pages( snap );
-  if( pages > ZXCF_PAGES ) pages = ZXCF_PAGES;
-
-  for( i = 0; i < pages; i++ )
+  for( i = 0; i < libspectrum_snap_zxcf_pages( snap ); i++ )
     if( libspectrum_snap_zxcf_ram( snap, i ) )
       memcpy( ZXCFMEM[ i ], libspectrum_snap_zxcf_ram( snap, i ),
 	      ZXCF_PAGE_LENGTH );
@@ -361,6 +354,7 @@ zxcf_unittest( void )
   int old_setting = settings_current.zxcf_active;
 
   settings_current.zxcf_active = 1;
+  zxcf_activate();
 
   zxcf_memctl_write( 0x10b4, 0x00 );
   r += unittests_assert_16k_page( 0x0000, zxcf_memory_source, 0 );

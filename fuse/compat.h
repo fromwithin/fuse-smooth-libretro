@@ -1,7 +1,7 @@
 /* compat.h: various compatibility bits
    Copyright (c) 2003-2012 Philip Kendall
    Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2015 Sergio Baldoví
+   Copyright (c) 2015-2016 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -27,11 +27,7 @@
 #define FUSE_COMPAT_H
 
 #include <stdio.h>
-
-#ifndef VITA
 #include <dirent.h>
-#endif
-
 #include <stdlib.h>
 #include <sys/types.h>
 
@@ -114,7 +110,6 @@ typedef enum utils_aux_type {
   UTILS_AUXILIARY_LIB,		/* Something from the lib/ directory */
   UTILS_AUXILIARY_ROM,		/* Something from the roms/ directory */
   UTILS_AUXILIARY_WIDGET,	/* Something from the widget/ directory */
-  UTILS_AUXILIARY_GTK,		/* Something from the gtk/ directory */
 
 } utils_aux_type;
 
@@ -130,32 +125,43 @@ typedef struct path_context {
 int compat_osname( char *buffer, size_t length );
 const char* compat_get_temp_path( void );
 const char* compat_get_config_path( void );
+const char* compat_get_fallback_config_path( void );
 int compat_is_absolute_path( const char *path );
 int compat_get_next_path( path_context *ctx );
 
 typedef FILE* compat_fd;
-
-#if defined( GEKKO )
-typedef DIR_ITER* compat_dir;
-#elif defined( VITA )
-typedef void* compat_dir;
-#else
 typedef DIR* compat_dir;
-#endif
 
 extern const compat_fd COMPAT_FILE_OPEN_FAILED;
 
 /* File handling */
 
-struct utils_file;
+struct libspectrum_file;
+
+typedef struct compat_file_vtable_t {
+  compat_fd (*open)( const char *path, int write );
+  off_t (*get_length)( compat_fd fd );
+  int (*read)( compat_fd fd, struct libspectrum_file *file );
+  int (*write)( compat_fd fd, const unsigned char *buffer, size_t length );
+  int (*close)( compat_fd fd );
+  int (*exists)( const char *path );
+  int (*unlink)( const char *path );
+} compat_file_vtable_t;
+
+/* Copies the supplied operations into the active file backend. */
+void compat_file_set_vtable( compat_file_vtable_t *vtable );
+/* Copies the active file backend into the supplied vtable. */
+void compat_file_get_vtable( compat_file_vtable_t *vtable );
 
 compat_fd compat_file_open( const char *path, int write );
 off_t compat_file_get_length( compat_fd fd );
-int compat_file_read( compat_fd fd, struct utils_file *file );
+int compat_file_read( compat_fd fd, struct libspectrum_file *file );
 int compat_file_write( compat_fd fd, const unsigned char *buffer,
                        size_t length );
 int compat_file_close( compat_fd fd );
 int compat_file_exists( const char *path );
+/* Remove a file; unlike directory removal this never removes directories. */
+int compat_file_unlink( const char *path );
 
 /* Directory handling */
 
@@ -174,6 +180,7 @@ int compat_closedir( compat_dir directory );
 
 double compat_timer_get_time( void );
 void compat_timer_sleep( int ms );
+long long compat_monotonic_time_us( void );
 
 /* TUN/TAP handling */
 
@@ -181,17 +188,20 @@ int compat_get_tap( const char *interface_name );
 
 /* Socket handling */
 
-#ifdef HAVE_SOCKET
-
 #ifdef WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #define COMPAT_ENOTCONN WSAENOTCONN
 #define COMPAT_EWOULDBLOCK WSAEWOULDBLOCK
 #define COMPAT_EINPROGRESS WSAEINPROGRESS
 #define COMPAT_ECONNREFUSED WSAECONNREFUSED
 typedef SOCKET compat_socket_t;
 typedef SOCKADDR compat_sockaddr;
-#else  /* #ifndef WIN32 */
+#elif GEKKO
+/* no sockets under WII, just define the minimum
+   to feed the below compat_ declarations  */
+typedef int compat_socket_t;
+#else  /* #ifndef WIN32 && GEKKO */
 #include <sys/socket.h>
 #include <netdb.h>
 #include <errno.h>
@@ -210,6 +220,7 @@ void compat_socket_networking_init( void );
 void compat_socket_networking_end( void );
 
 int compat_socket_blocking_mode( compat_socket_t fd, int blocking );
+int compat_socket_get_fionread( compat_socket_t fd, u_long *bytes );
 int compat_socket_close( compat_socket_t fd );
 int compat_socket_get_error( void );
 const char *compat_socket_get_strerror( void );
@@ -221,7 +232,5 @@ void compat_socket_selfpipe_free( compat_socket_selfpipe_t *self );
 compat_socket_t compat_socket_selfpipe_get_read_fd( compat_socket_selfpipe_t *self );
 void compat_socket_selfpipe_wake( compat_socket_selfpipe_t *self );
 void compat_socket_selfpipe_discard_data( compat_socket_selfpipe_t *self );
-
-#endif				/* #ifdef HAVE_SOCKET */
 
 #endif				/* #ifndef FUSE_COMPAT_H */

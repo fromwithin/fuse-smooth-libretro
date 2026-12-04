@@ -1,7 +1,7 @@
 /* ula.c: ULA routines
-   Copyright (c) 1999-2016 Philip Kendall, Darren Salt
+   Copyright (c) 1999-2017 Philip Kendall, Darren Salt
    Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2016 Fredrick Meunier
+   Copyright (c) 2016-2021 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -23,9 +23,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "debugger/debugger.h"
@@ -42,12 +42,13 @@
 #include "sound.h"
 #include "spectrum.h"
 #include "tape.h"
+#include "tape_internals.h"
 #include "ula.h"
 
 static libspectrum_byte last_byte;
 
-libspectrum_byte ula_contention[ ULA_CONTENTION_SIZE ];
-libspectrum_byte ula_contention_no_mreq[ ULA_CONTENTION_SIZE ];
+libspectrum_byte ula_contention[ ULA_CONTENTION_SIZE ] = { 0 };
+libspectrum_byte ula_contention_no_mreq[ ULA_CONTENTION_SIZE ] = { 0 };
 
 /* What to return if no other input pressed; depends on the last byte
    output to the ULA; see CSS FAQ | Technical Information | Port #FE
@@ -116,6 +117,8 @@ get_tstates( void )
 static void
 set_tstates( libspectrum_dword value )
 {
+  /* Debugger clock assignment may jump behind audio already consumed. */
+  sound_suspend_subframe();
   tstates = value;
 }
 
@@ -189,7 +192,7 @@ ula_read( libspectrum_word port, libspectrum_byte *attached )
   r &= phantom_typist_ula_read( port );
 
   r &= keyboard_read( port >> 8 );
-  if( tape_microphone ) r ^= 0x40;
+  if( tape_microphone ) r ^= ULA_PORT_EAR_IN_BIT;
 
   return r;
 }
@@ -198,11 +201,12 @@ ula_read( libspectrum_word port, libspectrum_byte *attached )
 static void
 ula_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
 {
+  if( ( last_byte ^ b ) & ULA_PORT_MIC_BIT )
+    tape_record_edge( b & ULA_PORT_MIC_BIT );
   last_byte = b;
 
-  display_set_lores_border( b & 0x07 );
-  sound_beeper( tstates,
-                (!!(b & 0x10) << 1) + ( (!(b & 0x8)) | tape_microphone ) );
+  display_set_lores_border( b & ULA_PORT_BORDER_BITS );
+  sound_ula( tstates, !( b & ULA_PORT_MIC_BIT ), !!( b & ULA_PORT_EAR_BIT ) );
 
   /* FIXME: shouldn't really be using the memory capabilities here */
 
@@ -217,12 +221,12 @@ ula_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
   } else if( machine_current->capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_128_MEMORY || !settings_current.issue2 ) {
 
     /* 128K always acts like an Issue 3 */
-    ula_default_value = b & 0x10 ? 0xff : 0xbf;
+    ula_default_value = b & ULA_PORT_EAR_BIT ? 0xff : 0xbf;
 
   } else {
 
     /* Issue 2 */
-    ula_default_value = b & 0x18 ? 0xff : 0xbf;
+    ula_default_value = b & ( ULA_PORT_EAR_BIT | ULA_PORT_MIC_BIT ) ? 0xff : 0xbf;
 
   }
 
@@ -237,7 +241,7 @@ ula_last_byte( void )
 libspectrum_byte
 ula_tape_level( void )
 {
-  return last_byte & 0x8;
+  return last_byte & ULA_PORT_MIC_BIT;
 }
 
 static void

@@ -1,7 +1,7 @@
 /* memory_pages.c: Routines for accessing memory
-   Copyright (c) 1999-2016 Philip Kendall
-   Copyright (c) 2015 Stuart Brady
-   Copyright (c) 2016 Fredrick Meunier
+   Copyright (c) 1999-2017 Philip Kendall
+   Copyright (c) 2015-2023 Stuart Brady
+   Copyright (c) 2016-2021 Fredrick Meunier
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -23,14 +23,14 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 #ifdef HAVE_STRINGS_STRCASECMP
 #include <strings.h>
 #endif      /* #ifdef HAVE_STRINGS_STRCASECMP */
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "debugger/debugger.h"
 #include "display.h"
@@ -219,6 +219,51 @@ memory_source_find( const char *description )
 }
 
 /* Allocate some memory from the pool */
+void
+memory_rom_bank_clear( memory_rom_bank *bank )
+{
+  libspectrum_free( bank->data );
+  bank->data = NULL;
+  bank->length = 0;
+  bank->save_to_snapshot = 0;
+}
+
+int
+memory_rom_bank_set( memory_rom_bank *bank, const libspectrum_byte *data,
+                     size_t length, int save_to_snapshot )
+{
+  libspectrum_byte *new_data;
+
+  new_data = libspectrum_new( libspectrum_byte, length );
+  if( !new_data ) return 1;
+
+  memcpy( new_data, data, length );
+  memory_rom_bank_clear( bank );
+  bank->data = new_data;
+  bank->length = length;
+  bank->save_to_snapshot = save_to_snapshot;
+
+  return 0;
+}
+
+void
+memory_rom_bank_map( const memory_rom_bank *bank, memory_page *map,
+                     int page_num )
+{
+  memory_page *page;
+  size_t offset;
+
+  for( page = &map[ page_num * MEMORY_PAGES_IN_16K ], offset = 0;
+       offset < bank->length;
+       page++, offset += MEMORY_PAGE_SIZE ) {
+    page->offset = offset;
+    page->page_num = page_num;
+    page->page = bank->data + offset;
+    page->writable = 0;
+    page->save_to_snapshot = bank->save_to_snapshot;
+  }
+}
+
 libspectrum_byte*
 memory_pool_allocate( size_t length )
 {
@@ -231,9 +276,9 @@ memory_pool_allocate_persistent( size_t length, int persistent )
   memory_pool_entry_t *entry;
   libspectrum_byte *memory;
 
-  memory = libspectrum_new( libspectrum_byte, length );
+  memory = libspectrum_new0( libspectrum_byte, length );
 
-  entry = libspectrum_new( memory_pool_entry_t, 1 );
+  entry = libspectrum_new0( memory_pool_entry_t, 1 );
 
   entry->persistent = persistent;
   entry->memory = memory;
@@ -386,26 +431,32 @@ readbyte( libspectrum_word address )
   if( mapping->contended ) tstates += ula_contention[ tstates ];
   tstates += 3;
 
-  if( opus_active && address >= 0x2800 && address < 0x3800 )
-    return opus_read( address );
+  if( address < 0x4000 ) {
+    if( opus_active && address >= 0x2800 && address < 0x3800 )
+      return opus_read( address );
 
-  if( spectranet_paged ) {
-    if( spectranet_w5100_paged_a && address >= 0x1000 && address < 0x2000 )
-      return spectranet_w5100_read( mapping, address );
-    if( spectranet_w5100_paged_b && address >= 0x2000 && address < 0x3000 )
-      return spectranet_w5100_read( mapping, address );
-  }
-  
-  if( ttx2000s_paged ) {
-    if( address >= 0x2000 && address < 0x4000 )
-      return ttx2000s_sram_read( address );
-  }
+    if( spectranet_paged ) {
+      if( spectranet_w5100_paged_a && address >= 0x1000 && address < 0x2000 )
+        return spectranet_w5100_read( mapping, address );
+      if( spectranet_w5100_paged_b && address >= 0x2000 && address < 0x3000 )
+        return spectranet_w5100_read( mapping, address );
+      if( address < 0x1000 )
+        return spectranet_flash_rom_read( mapping, address );
+      if( spectranet_flash_paged_a && address >= 0x1000 && address < 0x2000 )
+        return spectranet_flash_rom_read( mapping, address );
+      if( spectranet_flash_paged_b && address >= 0x2000 && address < 0x3000 )
+        return spectranet_flash_rom_read( mapping, address );
+    }
 
-  if( uspeech_available ) {
-    if( address == 0x0038 )
-      uspeech_toggle(); /* and return whatever is the "normal" value later */
-    else if( uspeech_active && ( address & 0xf000 ) == 0x1000 )
-      return uspeech_busy();
+    if( ttx2000s_paged && address >= 0x2000 )
+        return ttx2000s_sram_read( address );
+
+    if( uspeech_available ) {
+      if( address == 0x0038 )
+        uspeech_toggle(); /* and return whatever is the "normal" value later */
+      else if( uspeech_active && ( address & 0xf000 ) == 0x1000 )
+        return uspeech_busy();
+    }
   }
 
   return mapping->page[ address & MEMORY_PAGE_SIZE_MASK ];
@@ -453,7 +504,7 @@ memory_display_dirty_pentagon_16_col( libspectrum_word address,
           ( mapping->page_num == 5 || mapping->page_num == 4 ) ) ||
         ( memory_current_screen  == 7 &&
           ( mapping->page_num == 7 || mapping->page_num == 6 ) ) ) &&
-      ( offset2 & 0xdfff ) < 0x1b00 &&
+      ( offset2 & 0xdfff ) < DISPLAY_FILE_SIZE &&
       memory[ offset ] != b )
     display_dirty_pentagon_16_col( offset2 );
 }
@@ -473,7 +524,7 @@ memory_display_dirty_sinclair( libspectrum_word address, libspectrum_byte b ) \
      the destination), redraw that bit */
   if( mapping->source == memory_source_ram && 
       mapping->page_num == memory_current_screen &&
-      ( offset2 & memory_screen_mask ) < 0x1b00 &&
+      ( offset2 & memory_screen_mask ) < DISPLAY_FILE_SIZE &&
       memory[ offset ] != b )
     display_dirty( offset2 );
 }
@@ -509,9 +560,12 @@ writebyte_internal( libspectrum_word address, libspectrum_byte b )
 
   if( opus_active && address >= 0x2800 && address < 0x3800 ) {
     opus_write( address, b );
-  } else if( mapping->writable ||
-             (mapping->source != memory_source_none &&
-              settings_current.writable_roms) ) {
+    return;
+  }
+
+  if( mapping->writable ||
+      ( mapping->source != memory_source_none &&
+        settings_current.writable_roms ) ) {
     libspectrum_word offset = address & MEMORY_PAGE_SIZE_MASK;
     libspectrum_byte *memory = mapping->page;
 
@@ -591,15 +645,6 @@ memory_from_snapshot( libspectrum_snap *snap )
     if( libspectrum_snap_pages( snap, i ) )
       memcpy( RAM[i], libspectrum_snap_pages( snap, i ), 0x4000 );
 
-  if( libspectrum_snap_custom_rom( snap ) ) {
-    for( i = 0; i < libspectrum_snap_custom_rom_pages( snap ) && i < 4; i++ ) {
-      if( libspectrum_snap_roms( snap, i ) ) {
-        machine_load_rom_bank_from_buffer( memory_map_rom, i,
-          libspectrum_snap_roms( snap, i ),
-          libspectrum_snap_rom_length( snap, i ), 1 );
-      }
-    }
-  }
 }
 
 static void
@@ -680,31 +725,10 @@ memory_rom_to_snapshot( libspectrum_snap *snap )
   libspectrum_snap_set_custom_rom_pages( snap, current_rom_num );
 }
 
-static size_t
-memory_ram_pages_used( void )
-{
-  int capabilities =
-    libspectrum_machine_capabilities( machine_current->machine );
-
-  /* Mirrors the page sets libspectrum's own writers emit. The 16K and 48K
-     machines only use pages 5, 2 and 0, and the 128-style machines 0-7, so
-     eight covers everything below the paged-memory capabilities. */
-  if( capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_PENT1024_MEMORY )
-    return 64;
-  if( capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_PENT512_MEMORY )
-    return 32;
-  if( capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_SCORP_MEMORY )
-    return 16;
-  if( capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_SE_MEMORY )
-    return 9;
-
-  return 8;
-}
-
 static void
 memory_to_snapshot( libspectrum_snap *snap )
 {
-  size_t i, pages;
+  size_t i;
   libspectrum_byte *buffer;
 
   libspectrum_snap_set_out_128_memoryport( snap,
@@ -712,18 +736,7 @@ memory_to_snapshot( libspectrum_snap *snap )
   libspectrum_snap_set_out_plus3_memoryport( snap,
 					     machine_current->ram.last_byte2 );
 
-  /* This used to copy all 64 pages, guarded by "if( RAM[i] != NULL )" - but
-     RAM is a two-dimensional array, so RAM[i] is the address of a row and
-     never NULL, and the guard did nothing. Every snapshot therefore
-     allocated and memcpy'd a megabyte of RAM regardless of the machine,
-     most of which the writers then dropped: both the szx and .z80 page
-     writers derive their page set from the machine capabilities and skip
-     anything the snapshot does not carry. On the libretro side that cost is
-     paid on the rewind path, once per frame. */
-  pages = memory_ram_pages_used();
-
-  for( i = 0; i < pages; i++ ) {
-
+  for( i = 0; i < 64; i++ ) {
     buffer = libspectrum_new( libspectrum_byte, 0x4000 );
 
     memcpy( buffer, RAM[i], 0x4000 );

@@ -1,10 +1,10 @@
 /* utils.c: some useful helper functions
-   Copyright (c) 1999-2012 Philip Kendall
+   Copyright (c) 1999-2018 Philip Kendall
    Copyright (c) 2015 Stuart Brady
    Copyright (c) 2015 Gergely Szasz
-   Copyright (c) 2015 Fredrick Meunier
+   Copyright (c) 2015-2021 Fredrick Meunier
    Copyright (c) 2016 BogDan Vatra
-   Copyright (c) 2016 Sergio Baldoví
+   Copyright (c) 2016-2017 Sergio Baldoví
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -26,7 +26,7 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <errno.h>
 #ifdef HAVE_LIBGEN_H
@@ -36,8 +36,11 @@
 #include <ui/ui.h>
 #include <unistd.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
+#ifdef ENABLE_AUTOMATION
+#include "automation/automation.h"
+#endif
 #include "fuse.h"
 #include "machines/specplus3.h"
 #include "memory_pages.h"
@@ -52,24 +55,69 @@
 #include "peripherals/if2.h"
 #include "pokefinder/pokemem.h"
 #include "rzx.h"
+#include "screenshot.h"
 #include "settings.h"
 #include "snapshot.h"
 #include "tape.h"
 #include "utils.h"
+#include "ui/uimedia.h"
 
 static void init_path_context( path_context *ctx, utils_aux_type type );
 
+#define UTILS_IDENTIFY_LENGTH 64
+
 static int networking_init_count = 0;
+
+#ifdef ENABLE_AUTOMATION
+static const char *
+automation_disk_controller_name( ui_media_controller controller )
+{
+  switch( controller ) {
+  case UI_MEDIA_CONTROLLER_PLUS3: return "plus3";
+  case UI_MEDIA_CONTROLLER_BETA: return "beta";
+  case UI_MEDIA_CONTROLLER_PLUSD: return "plusd";
+  case UI_MEDIA_CONTROLLER_OPUS: return "opus";
+  case UI_MEDIA_CONTROLLER_DISCIPLE: return "disciple";
+  case UI_MEDIA_CONTROLLER_DIDAKTIK: return "didaktik";
+  default: return "unknown";
+  }
+}
+#endif
+
+static int
+utils_insert_disk( ui_media_controller controller, utils_file *file,
+                   int autoload )
+{
+  ui_media_drive_info_t *drive = ui_media_drive_find( controller, 0 );
+#ifdef ENABLE_AUTOMATION
+  /* Disk insertion may normalise the loaded image in place, so retain the
+     source identity before handing the buffer to the drive. */
+  if( drive && automation_active() )
+    automation_record_disk( file,
+                            automation_disk_controller_name( controller ), 0 );
+#endif
+  return drive ? ui_media_drive_insert_file( drive, file, autoload ) : 1;
+}
 
 /* Open `filename' and do something sensible with it; autoload tapes
    if `autoload' is true and return the type of file found in `type' */
 int
 utils_open_file( const char *filename, int autoload,
-		 libspectrum_id_t *type_ptr)
+                 libspectrum_id_t *type_ptr)
 {
   utils_file file;
-  libspectrum_id_t type;
-  libspectrum_class_t class;
+  int error;
+
+  utils_file_init( &file, filename );
+  error = utils_open_loaded_file( &file, autoload, type_ptr );
+  utils_file_free( &file );
+  return error;
+}
+
+int
+utils_open_loaded_file( utils_file *file, int autoload,
+                        libspectrum_id_t *type_ptr)
+{
   int error;
 
   error = 0;
@@ -77,37 +125,42 @@ utils_open_file( const char *filename, int autoload,
   if( rzx_playback  ) error = rzx_stop_playback( 1 );
   if( error ) return error;
 
-  /* Read the file into a buffer */
-  if( utils_read_file( filename, &file ) ) return 1;
-
-  /* See if we can work out what it is */
-  if( libspectrum_identify_file_with_class( &type, &class, filename,
-					    file.buffer, file.length ) ) {
-    utils_close_file( &file );
-    return 1;
+  if( utils_file_identify( file ) ) return 1;
+#ifdef ENABLE_AUTOMATION
+  if( automation_active() ) {
+    automation_record_tape( file );
+    if( libspectrum_file_class( file ) == LIBSPECTRUM_CLASS_RECORDING )
+      automation_record_rzx( file );
+    else if( libspectrum_file_class( file ) == LIBSPECTRUM_CLASS_SNAPSHOT )
+      automation_record_external_snapshot( file );
   }
+#endif
 
-  switch( class ) {
+  /* Keep the existing dispatch readable while the loaded file owns the data. */
+  {
+    const char *filename = file->filename;
+    libspectrum_id_t type = file->type;
+
+  switch( file->file_class ) {
     
   case LIBSPECTRUM_CLASS_UNKNOWN:
     ui_error( UI_ERROR_ERROR, "utils_open_file: couldn't identify `%s'",
-	      filename );
-    utils_close_file( &file );
+	      file->filename );
     return 1;
 
   case LIBSPECTRUM_CLASS_RECORDING:
-    error = rzx_start_playback_from_buffer( file.buffer, file.length );
+    error = rzx_start_playback_from_buffer( file->buffer, file->length );
     break;
 
   case LIBSPECTRUM_CLASS_SNAPSHOT:
-    error = snapshot_read_buffer( file.buffer, file.length, type );
-    pokemem_find_pokfile( filename );
+    error = snapshot_read_buffer( file->buffer, file->length, file->type );
+    pokemem_find_pokfile( file->filename );
     break;
 
   case LIBSPECTRUM_CLASS_TAPE:
-    error = tape_read_buffer( file.buffer, file.length, type, filename,
-			      autoload );
-    pokemem_find_pokfile( filename );
+    error = tape_read_buffer( file->buffer, file->length, file->type,
+                              file->filename, autoload );
+    pokemem_find_pokfile( file->filename );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_PLUS3:
@@ -116,25 +169,25 @@ utils_open_file( const char *filename, int autoload,
       error = machine_select( LIBSPECTRUM_MACHINE_PLUS3 ); if( error ) break;
     }
 
-    error = specplus3_disk_insert( SPECPLUS3_DRIVE_A, filename, autoload );
+    error = utils_insert_disk( UI_MEDIA_CONTROLLER_PLUS3, file, autoload );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_DIDAKTIK:
 
-    error = didaktik80_disk_insert( DIDAKTIK80_DRIVE_A, filename, autoload );
+    error = utils_insert_disk( UI_MEDIA_CONTROLLER_DIDAKTIK, file, autoload );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_PLUSD:
 
     if( periph_is_active( PERIPH_TYPE_DISCIPLE ) )
-      error = disciple_disk_insert( DISCIPLE_DRIVE_1, filename, autoload );
+      error = utils_insert_disk( UI_MEDIA_CONTROLLER_DISCIPLE, file, autoload );
     else
-      error = plusd_disk_insert( PLUSD_DRIVE_1, filename, autoload );
+      error = utils_insert_disk( UI_MEDIA_CONTROLLER_PLUSD, file, autoload );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_OPUS:
 
-    error = opus_disk_insert( OPUS_DRIVE_1, filename, autoload );
+    error = utils_insert_disk( UI_MEDIA_CONTROLLER_OPUS, file, autoload );
     break;
 
   case LIBSPECTRUM_CLASS_DISK_TRDOS:
@@ -149,34 +202,34 @@ utils_open_file( const char *filename, int autoload,
     if( ( machine_current->capabilities & 
           LIBSPECTRUM_MACHINE_CAPABILITY_TRDOS_DISK ) ||
         periph_is_active( PERIPH_TYPE_BETA128 ) ) {
-      error = beta_disk_insert( BETA_DRIVE_A, filename, autoload );
+      error = utils_insert_disk( UI_MEDIA_CONTROLLER_BETA, file, autoload );
     }
     break;
 
   case LIBSPECTRUM_CLASS_DISK_GENERIC:
     if( machine_current->machine == LIBSPECTRUM_MACHINE_PLUS3 ||
         machine_current->machine == LIBSPECTRUM_MACHINE_PLUS2A )
-      error = specplus3_disk_insert( SPECPLUS3_DRIVE_A, filename, autoload );
+      error = utils_insert_disk( UI_MEDIA_CONTROLLER_PLUS3, file, autoload );
     else if( machine_current->machine == LIBSPECTRUM_MACHINE_PENT ||
           machine_current->machine == LIBSPECTRUM_MACHINE_PENT512 ||
           machine_current->machine == LIBSPECTRUM_MACHINE_PENT1024 ||
           machine_current->machine == LIBSPECTRUM_MACHINE_SCORP )
-      error = beta_disk_insert( BETA_DRIVE_A, filename, autoload );
+      error = utils_insert_disk( UI_MEDIA_CONTROLLER_BETA, file, autoload );
     else
       if( periph_is_active( PERIPH_TYPE_BETA128 ) )
-        error = beta_disk_insert( BETA_DRIVE_A, filename, autoload );
+        error = utils_insert_disk( UI_MEDIA_CONTROLLER_BETA, file, autoload );
       else if( periph_is_active( PERIPH_TYPE_DISCIPLE ) )
-        error = disciple_disk_insert( DISCIPLE_DRIVE_1, filename, autoload );
+        error = utils_insert_disk( UI_MEDIA_CONTROLLER_DISCIPLE, file, autoload );
       else if( periph_is_active( PERIPH_TYPE_PLUSD ) )
-        error = plusd_disk_insert( PLUSD_DRIVE_1, filename, autoload );
+        error = utils_insert_disk( UI_MEDIA_CONTROLLER_PLUSD, file, autoload );
     break;
 
   case LIBSPECTRUM_CLASS_CARTRIDGE_IF2:
-    error = if2_insert( filename );
+    error = if2_insert_loaded( file );
     break;
 
   case LIBSPECTRUM_CLASS_MICRODRIVE:
-    error = if1_mdr_insert( -1, filename );
+    error = if1_mdr_insert_loaded( -1, file );
     break;
 
   case LIBSPECTRUM_CLASS_CARTRIDGE_TIMEX:
@@ -187,7 +240,7 @@ utils_open_file( const char *filename, int autoload,
     /* Check that we actually got a Dock capable machine to insert the cart */
     if( machine_current->capabilities &
 	   LIBSPECTRUM_MACHINE_CAPABILITY_TIMEX_DOCK ) {
-      error = dck_insert( filename );
+      error = dck_insert_loaded( file );
     }
     break;
 
@@ -231,13 +284,12 @@ utils_open_file( const char *filename, int autoload,
     break;
   }
 
-  if( error ) { utils_close_file( &file ); return error; }
+  if( error ) return error;
 
-  utils_close_file( &file );
-
-  if( type_ptr ) *type_ptr = type;
+  if( type_ptr ) *type_ptr = file->type;
 
   return 0;
+  }
 }
 
 /* Request a snapshot file from the user and it */
@@ -303,16 +355,8 @@ utils_find_file_path( const char *filename, char *ret_path,
 #ifdef AMIGA
     bytes_written = snprintf( ret_path, PATH_MAX, "%s%s", ctx.path, filename );
 #else
-    /* Only separate the two components when there is a directory component
-       to separate. A build whose compat layer has no search directories to
-       offer (the libretro one hands back a single empty path, because its
-       assets are baked into the binary) would otherwise turn every lookup
-       into "<sep>name" - "\48.rom" on Windows - which is not the relative
-       name the caller asked for, reads as rooted at the current drive, and
-       goes on to be concatenated into whatever path the caller builds
-       next. */
-    bytes_written = snprintf( ret_path, PATH_MAX, "%s%s%s", ctx.path,
-        ctx.path[0] ? FUSE_DIR_SEP_STR : "", filename );
+    bytes_written = snprintf( ret_path, PATH_MAX, "%s" FUSE_DIR_SEP_STR "%s",
+        ctx.path, filename );
 #endif
     if( bytes_written < PATH_MAX && compat_file_exists(ret_path) ) return 0;
   }
@@ -331,24 +375,160 @@ init_path_context( path_context *ctx, utils_aux_type type )
   ctx->type = type;
 }
 
+void
+utils_file_init( utils_file *file, const char *filename )
+{
+  libspectrum_file_init( file );
+  if( filename ) file->filename = utils_safe_strdup( filename );
+}
+
+static int
+utils_file_resolve( utils_file *file )
+{
+  libspectrum_file resolved;
+  libspectrum_byte *buffer = file->buffer;
+  size_t length = file->length;
+  libspectrum_error error;
+
+  libspectrum_file_init( &resolved );
+  file->buffer = NULL;
+  file->length = 0;
+  error = libspectrum_file_take_data( &resolved, file->filename, buffer,
+                                      length );
+  if( error ) {
+    utils_file_free( file );
+    return error;
+  }
+
+  utils_file_free( file );
+  *file = resolved;
+  return 0;
+}
+
+void
+utils_file_move( utils_file *destination, utils_file *source )
+{
+  utils_file_free( destination );
+  *destination = *source;
+  utils_file_init( source, NULL );
+}
+
 int
-utils_read_file( const char *filename, utils_file *file )
+utils_file_read( utils_file *file )
 {
   compat_fd fd;
 
-  int error;
+  if( file->buffer ) return 0;
 
-  fd = compat_file_open( filename, 0 );
+  fd = compat_file_open( file->filename, 0 );
   if( fd == COMPAT_FILE_OPEN_FAILED ) {
-    ui_error( UI_ERROR_ERROR, "couldn't open '%s': %s", filename,
-	      strerror( errno ) );
+    ui_error( UI_ERROR_ERROR, "couldn't open '%s': %s", file->filename,
+              strerror( errno ) );
     return 1;
   }
 
-  error = utils_read_fd( fd, filename, file );
-  if( error ) return error;
+  return utils_read_fd( fd, file->filename, file );
+}
 
-  return 0;
+int
+utils_file_identify( utils_file *file )
+{
+  utils_file header, remainder;
+  compat_fd fd;
+  off_t length;
+  libspectrum_id_t filename_type;
+  libspectrum_class_t filename_class;
+  int error;
+
+  if( file->type != LIBSPECTRUM_ID_UNKNOWN ||
+      file->file_class != LIBSPECTRUM_CLASS_UNKNOWN ) return 0;
+
+  if( file->buffer ) return utils_file_resolve( file );
+
+  fd = compat_file_open( file->filename, 0 );
+  if( fd == COMPAT_FILE_OPEN_FAILED ) {
+    ui_error( UI_ERROR_ERROR, "couldn't open '%s': %s", file->filename,
+              strerror( errno ) );
+    return 1;
+  }
+
+  length = compat_file_get_length( fd );
+  if( length == -1 ) {
+    compat_file_close( fd );
+    return 1;
+  }
+
+  utils_file_init( &header, file->filename );
+  header.length = length < UTILS_IDENTIFY_LENGTH ?
+                  length : UTILS_IDENTIFY_LENGTH;
+  header.buffer = libspectrum_new( unsigned char, header.length );
+  if( compat_file_read( fd, &header ) ) {
+    utils_file_free( &header );
+    compat_file_close( fd );
+    return 1;
+  }
+
+  /* Identify HDF images from their signature so they need not be read in
+     full. Passing no filename prevents an .hdf extension from masking an
+     invalid header. */
+  error = libspectrum_identify_file_raw( &file->type, NULL, header.buffer,
+                                        header.length );
+  if( !error )
+    error = libspectrum_identify_class( &file->file_class, file->type );
+  if( error || file->file_class == LIBSPECTRUM_CLASS_HARDDISK ) {
+    if( file->file_class == LIBSPECTRUM_CLASS_HARDDISK )
+      file->storage = LIBSPECTRUM_FILE_STORAGE_PATH;
+    utils_file_free( &header );
+    if( compat_file_close( fd ) ) return 1;
+    return error;
+  }
+
+  error = libspectrum_identify_file_raw( &filename_type, file->filename,
+                                        NULL, 0 );
+  if( !error )
+    error = libspectrum_identify_class( &filename_class, filename_type );
+  if( error || filename_class == LIBSPECTRUM_CLASS_HARDDISK ) {
+    utils_file_free( &header );
+    if( compat_file_close( fd ) ) return 1;
+    file->type = LIBSPECTRUM_ID_UNKNOWN;
+    file->file_class = LIBSPECTRUM_CLASS_UNKNOWN;
+    return error;
+  }
+
+  file->type = LIBSPECTRUM_ID_UNKNOWN;
+  file->file_class = LIBSPECTRUM_CLASS_UNKNOWN;
+
+  file->length = length;
+  file->buffer = libspectrum_new( unsigned char, file->length );
+  memcpy( file->buffer, header.buffer, header.length );
+
+  utils_file_init( &remainder, NULL );
+  remainder.buffer = file->buffer + header.length;
+  remainder.length = file->length - header.length;
+  utils_file_free( &header );
+
+  if( remainder.length && compat_file_read( fd, &remainder ) ) {
+    libspectrum_free( file->buffer );
+    file->buffer = NULL;
+    file->length = 0;
+    compat_file_close( fd );
+    return 1;
+  }
+  if( compat_file_close( fd ) ) {
+    libspectrum_free( file->buffer );
+    file->buffer = NULL;
+    file->length = 0;
+    return 1;
+  }
+
+  return utils_file_resolve( file );
+}
+
+int
+utils_read_file( const char *filename, utils_file *file )
+{
+  utils_file_init( file, filename );
+  return utils_file_read( file );
 }
 
 int
@@ -361,6 +541,7 @@ utils_read_fd( compat_fd fd, const char *filename, utils_file *file )
 
   if( compat_file_read( fd, file ) ) {
     libspectrum_free( file->buffer );
+    file->buffer = NULL;
     compat_file_close( fd );
     return 1;
   }
@@ -369,16 +550,23 @@ utils_read_fd( compat_fd fd, const char *filename, utils_file *file )
     ui_error( UI_ERROR_ERROR, "Couldn't close '%s': %s", filename,
 	      strerror( errno ) );
     libspectrum_free( file->buffer );
+    file->buffer = NULL;
     return 1;
   }
 
-  return 0;
+  return utils_file_resolve( file );
+}
+
+void
+utils_file_free( utils_file *file )
+{
+  libspectrum_file_clear( file );
 }
 
 void
 utils_close_file( utils_file *file )
 {
-  libspectrum_free( file->buffer );
+  utils_file_free( file );
 }
 
 int utils_write_file( const char *filename, const unsigned char *buffer,
@@ -410,31 +598,38 @@ utils_read_auxiliary_file( const char *filename, utils_file *file,
   int error;
   compat_fd fd;
 
-#ifdef __PS3__
-  char fullpath[256];
-  sprintf(fullpath, "%s/%s", compat_get_config_path(),filename);
-  fd = utils_find_auxiliary_file( fullpath, type );
-#else
   fd = utils_find_auxiliary_file( filename, type );
-#endif
   if( fd == COMPAT_FILE_OPEN_FAILED ) return -1;
 
+  utils_file_init( file, filename );
   error = utils_read_fd( fd, filename, file );
   if( error ) return error;
 
   return 0;
 }
 
-char*
-utils_safe_strdup( const char *src )
+int
+utils_read_screen( const char *filename, utils_file *screen )
 {
-  char *dest = NULL;
-  if( src ) {
-    size_t length = strlen( src ) + 1;
-    dest = libspectrum_new( char, length );
-    memcpy( dest, src, length );
+  int error;
+
+  error = utils_read_auxiliary_file( filename, screen, UTILS_AUXILIARY_LIB );
+  if( error == -1 ) {
+    ui_error( UI_ERROR_ERROR, "couldn't find screen picture ('%s')",
+	      filename );
+    return 1;
   }
-  return dest;
+
+  if( error ) return error;
+
+  if( screen->length != STANDARD_SCR_SIZE ) {
+    utils_close_file( screen );
+    ui_error( UI_ERROR_ERROR, "screen picture ('%s') is not %d bytes long",
+	      filename, STANDARD_SCR_SIZE );
+    return 1;
+  }
+
+  return 0;
 }
 
 int

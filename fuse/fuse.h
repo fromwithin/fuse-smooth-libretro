@@ -26,9 +26,11 @@
 
 #include <limits.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
+
+#define FUSE_APP_ID "net.sourceforge.fuse_emulator.Fuse"
 
 extern const char *fuse_progname;	/* argv[0] */
 

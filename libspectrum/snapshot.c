@@ -1,5 +1,5 @@
 /* snapshot.c: Snapshot handling routines
-   Copyright (c) 2001-2009 Philip Kendall, Darren Salt
+   Copyright (c) 2001-2023 Philip Kendall, Darren Salt
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -94,6 +94,9 @@ libspectrum_snap_read( libspectrum_snap *snap, const libspectrum_byte *buffer,
   case LIBSPECTRUM_ID_SNAPSHOT_PLUSD:
     error = libspectrum_plusd_read( snap, buffer, length ); break;
 
+  case LIBSPECTRUM_ID_SNAPSHOT_DSNAP:
+    error = internal_dsnap_read( snap, buffer, length ); break;
+
   case LIBSPECTRUM_ID_SNAPSHOT_SNA:
     error = internal_sna_read( snap, buffer, length ); break;
 
@@ -163,6 +166,10 @@ libspectrum_snap_write_buffer( libspectrum_buffer *buffer, int *out_flags,
     error = libspectrum_sna_write( buffer, out_flags, snap, in_flags );
     break;
 
+  case LIBSPECTRUM_ID_SNAPSHOT_DSNAP:
+    error = libspectrum_dsnap_write( buffer, out_flags, snap, in_flags );
+    break;
+
   case LIBSPECTRUM_ID_SNAPSHOT_SZX:
     error = libspectrum_szx_write( buffer, out_flags, snap, creator, in_flags );
     break;
@@ -214,4 +221,17 @@ libspectrum_split_to_48k_pages( libspectrum_snap *snap,
   memcpy( libspectrum_snap_pages( snap, 0 ), &data[0x8000], 0x4000 );
 
   return LIBSPECTRUM_ERROR_NONE;
+}
+
+/* Write one 16KB RAM page to a buffer; fills with 0xff if the page is absent */
+void
+libspectrum_write_snap_page( libspectrum_buffer *buffer,
+                             libspectrum_snap *snap, int page )
+{
+  libspectrum_byte *ram = libspectrum_snap_pages( snap, page );
+  if( ram ) {
+    libspectrum_buffer_write( buffer, ram, 0x4000 );
+  } else {
+    libspectrum_buffer_set( buffer, 0xff, 0x4000 );
+  }
 }

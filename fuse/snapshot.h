@@ -1,5 +1,5 @@
 /* snapshot.h: snapshot handling routines
-   Copyright (c) 1999,2001-2002 Philip Kendall
+   Copyright (c) 1999,2001-2007 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@
 #define FUSE_SNAPSHOT_H
 
 #ifndef LIBSPECTRUM_LIBSPECTRUM_H
-#include <libspectrum.h>
+#include "libspectrum.h"
 #endif				/* #ifndef LIBSPECTRUM_LIBSPECTRUM_H */
 
 int snapshot_read( const char *filename );
@@ -34,8 +34,6 @@ int snapshot_read_buffer( const unsigned char *buffer, size_t length,
 
 int snapshot_copy_from( libspectrum_snap *snap );
 
-int snapshot_update( void );
-void libretro_snapshot_periph_override( void );
 int snapshot_write( const char *filename );
 int snapshot_copy_to( libspectrum_snap *snap );
 

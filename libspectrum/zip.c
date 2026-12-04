@@ -1,5 +1,5 @@
 /* zip.c: Routines for accessing zip archives
-   Copyright (c) 2012 Sergio Baldoví
+   Copyright (c) 2012,2023 Sergio Baldoví
 
    Based on zip routines from ZXDS.
    Copyright (c) 2010 Patrik Rak
@@ -337,12 +337,6 @@ libspectrum_zip_open( const libspectrum_byte *buffer, size_t length )
   return z;
 }
 
-/* Upper bound on the initial inflate buffer we will allocate from an
-   archive-supplied uncompressed size; zlib_inflate() reallocs beyond this
-   as needed, so it costs at most a few extra grows for genuinely large
-   entries and stops a malformed header demanding gigabytes up front. */
-#define ZIP_INFLATE_HINT_MAX ( 8 * 1024 * 1024 )
-
 static void
 dump_entry_stat( struct libspectrum_zip *z, zip_stat *info )
 {
@@ -354,9 +348,7 @@ dump_entry_stat( struct libspectrum_zip *z, zip_stat *info )
   info->filename = slash ? slash + 1 : info->name;
 
   length = strlen( z->file_name );
-  /* A zip entry may carry a zero-length name, in which case length - 1
-     wraps and indexes far outside file_name[]. */
-  info->is_dir = ( length && z->file_name[ length - 1 ] == '/' ) ? 1 : 0;
+  info->is_dir = ( z->file_name[ length - 1 ] == '/' ) ? 1 : 0;
 
   info->size = z->file_info.uncompressed_size;
   info->index = z->file_index -1;
@@ -366,13 +358,13 @@ dump_entry_stat( struct libspectrum_zip *z, zip_stat *info )
 libspectrum_error
 libspectrum_zip_next( struct libspectrum_zip *z, zip_stat *info )
 {
-  if( !z || z->state == ARCHIVE_CLOSED ) return 1;
+  if( !z || z->state == ARCHIVE_CLOSED ) return LIBSPECTRUM_ERROR_UNKNOWN;
 
-  if( read_directory( z ) ) return 1;
+  if( read_directory( z ) ) return LIBSPECTRUM_ERROR_UNKNOWN;
 
   dump_entry_stat( z, info );
 
-  return 0;
+  return LIBSPECTRUM_ERROR_NONE;
 }
 
 /* Locate a file in the archive (non-sequential acces) */
@@ -484,7 +476,7 @@ prepare_stream( struct libspectrum_zip *z )
 /* Decompress the zlib compressed data */
 static libspectrum_error
 decompress_stream( struct libspectrum_zip *z, libspectrum_byte **buffer,
-                   size_t *buffer_size )
+                   size_t *buffer_size, size_t max_buffer_size )
 {
   libspectrum_error error;
   size_t file_compressed_left;
@@ -505,7 +497,7 @@ decompress_stream( struct libspectrum_zip *z, libspectrum_byte **buffer,
   }
 
   error = libspectrum_zip_inflate( z->ptr, file_compressed_left, buffer,
-                                   buffer_size );
+                                   buffer_size, max_buffer_size );
   if( error ) return error;
 
   z->ptr += file_compressed_left;
@@ -516,7 +508,7 @@ decompress_stream( struct libspectrum_zip *z, libspectrum_byte **buffer,
 /* Read file from ZIP archive */
 libspectrum_error
 libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
-                      size_t *size )
+                      size_t *size, size_t max_size )
 {
   const libspectrum_byte *last = z->ptr;
   libspectrum_error error;
@@ -536,16 +528,12 @@ libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
     return LIBSPECTRUM_ERROR_UNKNOWN;
   }
 
-  /* uncompressed_size is whatever the archive claims, and for a deflated
-     entry it is handed to zlib_inflate() as the size of its initial
-     allocation - so a bogus header asks libspectrum_malloc() for gigabytes,
-     and that abort()s rather than failing the load, taking the process with
-     it. zlib_inflate() grows its buffer as it goes, so the value is only a
-     hint: cap the hint and let it expand if the entry really is that big.
-     The stored (uncompressed) path below is already bounded by the archive
-     itself, so it keeps the exact size. */
-  if( z->file_info.compression != 0 && *size > ZIP_INFLATE_HINT_MAX )
-    *size = ZIP_INFLATE_HINT_MAX;
+  if( *size > max_size ) {
+    *size = 0;
+    libspectrum_print_error( LIBSPECTRUM_ERROR_LIMIT,
+                             "ZIP entry exceeds size limit" );
+    return LIBSPECTRUM_ERROR_LIMIT;
+  }
 
   /* Now read the data depending on the compression method used */
   compression = z->file_info.compression;
@@ -559,10 +547,12 @@ libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
     break;
 
   case 8: /* deflate */
-    if( decompress_stream( z, buffer, size ) ) {
+    error = decompress_stream( z, buffer, size, max_size );
+    if( error ) {
+      z->ptr = last;
+      if( error == LIBSPECTRUM_ERROR_LIMIT ) return error;
       libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT,
                                "ZIP decompression failed" );
-      z->ptr = last;
       return LIBSPECTRUM_ERROR_CORRUPT;
     }
     break;
@@ -582,13 +572,6 @@ libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
 
   if( file_crc != z->file_info.crc ) {
     libspectrum_print_error( LIBSPECTRUM_ERROR_CORRUPT, "ZIP CRC mismatch" );
-    /* Both branches of the switch above allocated *buffer. Returning an
-       error without releasing it leaked the whole decompressed member: the
-       caller has no way to know a buffer was produced on a failure path,
-       and libspectrum_zip_blind_read() just propagates the error. */
-    libspectrum_free( *buffer );
-    *buffer = NULL;
-    *size = 0;
     return LIBSPECTRUM_ERROR_CORRUPT;
   }
 
@@ -598,7 +581,8 @@ libspectrum_zip_read( struct libspectrum_zip *z, libspectrum_byte **buffer,
 /* Make 'best guesses' as to what to uncompress from the archive */
 libspectrum_error
 libspectrum_zip_blind_read( const libspectrum_byte *zipptr, size_t ziplength,
-                            libspectrum_byte **outptr, size_t *outlength )
+                            libspectrum_byte **outptr, size_t *outlength,
+                            size_t max_outlength )
 {
   struct libspectrum_zip *z;
   zip_stat info;
@@ -626,7 +610,7 @@ libspectrum_zip_blind_read( const libspectrum_byte *zipptr, size_t ziplength,
         class != LIBSPECTRUM_CLASS_COMPRESSED &&
         class != LIBSPECTRUM_CLASS_AUXILIARY ) {
 
-      error = libspectrum_zip_read( z, outptr, outlength );
+      error = libspectrum_zip_read( z, outptr, outlength, max_outlength );
       libspectrum_zip_close( z );
 
       return error;

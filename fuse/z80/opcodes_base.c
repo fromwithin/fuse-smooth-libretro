@@ -837,7 +837,7 @@
 	R++;
 #ifdef HAVE_ENOUGH_MEMORY
 	switch(opcode2) {
-#include "z80_cb.c"
+#include "z80/z80_cb.c"
 	}
 #else			/* #ifdef HAVE_ENOUGH_MEMORY */
 	if( z80_cbxx(opcode2) ) goto end_opcode;
@@ -966,7 +966,7 @@
 #define REGISTER  IX
 #define REGISTERL IXL
 #define REGISTERH IXH
-#include "z80_ddfd.c"
+#include "z80/z80_ddfd.c"
 #undef REGISTERH
 #undef REGISTERL
 #undef REGISTER
@@ -1075,7 +1075,7 @@
 	R++;
 #ifdef HAVE_ENOUGH_MEMORY
 	switch(opcode2) {
-#include "z80_ed.c"
+#include "z80/z80_ed.c"
 	}
 #else			/* #ifdef HAVE_ENOUGH_MEMORY */
 	if( z80_edxx(opcode2) ) goto end_opcode;
@@ -1179,7 +1179,7 @@
 #define REGISTER  IY
 #define REGISTERL IYL
 #define REGISTERH IYH
-#include "z80_ddfd.c"
+#include "z80/z80_ddfd.c"
 #undef REGISTERH
 #undef REGISTERL
 #undef REGISTER

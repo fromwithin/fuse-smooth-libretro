@@ -1,6 +1,6 @@
 /* internals.h: functions which need to be called inter-file by libspectrum
                 routines, but not by user code
-   Copyright (c) 2001-2015 Philip Kendall, Darren Salt
+   Copyright (c) 2001-2023 Philip Kendall, Darren Salt
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,8 +24,6 @@
 
 #ifndef LIBSPECTRUM_INTERNALS_H
 #define LIBSPECTRUM_INTERNALS_H
-
-#include <streams/file_stream.h>
 
 #ifdef HAVE_LIB_GLIB		/* Only if we've got the real glib */
 #include <glib.h>
@@ -116,6 +114,26 @@ libspectrum_print_error( libspectrum_error error, const char *format, ... )
 void libspectrum_make_room( libspectrum_byte **dest, size_t requested,
 			    libspectrum_byte **ptr, size_t *allocated );
 
+/* Decode four bytes without advancing the pointer. The caller must ensure
+   that all four bytes are available. */
+static inline libspectrum_dword
+libspectrum_read_dword_le( const libspectrum_byte *buffer )
+{
+  return  (libspectrum_dword)buffer[0]        |
+         ((libspectrum_dword)buffer[1] <<  8) |
+         ((libspectrum_dword)buffer[2] << 16) |
+         ((libspectrum_dword)buffer[3] << 24);
+}
+
+static inline libspectrum_dword
+libspectrum_read_dword_be( const libspectrum_byte *buffer )
+{
+  return ((libspectrum_dword)buffer[0] << 24) |
+         ((libspectrum_dword)buffer[1] << 16) |
+         ((libspectrum_dword)buffer[2] <<  8) |
+          (libspectrum_dword)buffer[3];
+}
+
 /* Read and write (d)words */
 libspectrum_word libspectrum_read_word( const libspectrum_byte **buffer );
 libspectrum_dword libspectrum_read_dword( const libspectrum_byte **buffer );
@@ -123,6 +141,12 @@ int libspectrum_write_word( libspectrum_byte **buffer, libspectrum_word w );
 int libspectrum_write_dword( libspectrum_byte **buffer, libspectrum_dword d );
 
 /* (de)compression routines */
+
+/* Compressed wrapper files are always expanded in memory. 64 MiB allows over
+   three hours of a 44.1 kHz one-bit tape recording while keeping malformed
+   input well below the size of a hard disk image, which is handled directly
+   by the IDE code instead. */
+#define LIBSPECTRUM_MAX_UNCOMPRESSED_FILE ( (size_t)64 * 1024 * 1024 )
 
 libspectrum_error
 libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
@@ -132,19 +156,23 @@ libspectrum_uncompress_file( unsigned char **new_buffer, size_t *new_length,
 
 libspectrum_error
 libspectrum_gzip_inflate( const libspectrum_byte *gzptr, size_t gzlength,
-			  libspectrum_byte **outptr, size_t *outlength );
+			  libspectrum_byte **outptr, size_t *outlength,
+                          size_t max_outlength );
 
 libspectrum_error
 libspectrum_bzip2_inflate( const libspectrum_byte *bzptr, size_t bzlength,
-			   libspectrum_byte **outptr, size_t *outlength );
+			   libspectrum_byte **outptr, size_t *outlength,
+                           size_t max_outlength );
 
 libspectrum_error
 libspectrum_zip_inflate( const libspectrum_byte *zipptr, size_t ziplength,
-			  libspectrum_byte **outptr, size_t *outlength );
+			  libspectrum_byte **outptr, size_t *outlength,
+                          size_t max_outlength );
 
 libspectrum_error
 libspectrum_zip_blind_read( const libspectrum_byte *zipptr, size_t ziplength,
-                            libspectrum_byte **outptr, size_t *outlength );
+                            libspectrum_byte **outptr, size_t *outlength,
+                            size_t max_outlength );
 
 /* The TZX file signature */
 
@@ -152,15 +180,16 @@ extern const char * const libspectrum_tzx_signature;
 
 /* Convert a 48K memory dump into separate RAM pages */
 
-libspectrum_error libspectrum_split_to_48k_pages( libspectrum_snap *snap,
-				    const libspectrum_byte* data );
+libspectrum_error
+libspectrum_split_to_48k_pages( libspectrum_snap *snap,
+                                const libspectrum_byte* data );
+
+/* Write one 16KB RAM page to a buffer; fills with 0xff if the page is absent */
+void
+libspectrum_write_snap_page( libspectrum_buffer *buffer,
+                             libspectrum_snap *snap, int page );
 
 /* Sizes of some of the arrays in the snap structure */
-/* szx.c reads and writes RAM pages 0..63 (Pentagon 1024 has 64 pages, and
-   read_ramp_chunk() explicitly accepts any page <= 63), so this array must
-   have 64 entries. At 16 it was overrun: set_pages()/pages() for index
-   16..63 aliased the adjacent slt[] array, giving an out-of-bounds pointer
-   write at an index chosen by the snapshot being loaded. */
 #define SNAPSHOT_RAM_PAGES 64
 #define SNAPSHOT_SLT_PAGES 256
 #define SNAPSHOT_ZXATASP_PAGES 32
@@ -187,6 +216,12 @@ internal_sna_read( libspectrum_snap *snap,
 		   const libspectrum_byte *buffer, size_t buffer_length );
 libspectrum_error
 libspectrum_sna_write( libspectrum_buffer *buffer, int *out_flags,
+                       libspectrum_snap *snap, int in_flags );
+libspectrum_error
+internal_dsnap_read( libspectrum_snap *snap,
+		   const libspectrum_byte *buffer, size_t buffer_length );
+libspectrum_error
+libspectrum_dsnap_write( libspectrum_buffer *buffer, int *out_flags,
                        libspectrum_snap *snap, int in_flags );
 libspectrum_error
 libspectrum_snp_read( libspectrum_snap *snap,
@@ -246,11 +281,21 @@ internal_tap_write( libspectrum_buffer *buffer, libspectrum_tape *tape,
                     libspectrum_id_t type );
 
 libspectrum_error
+internal_tap_write_pzx( libspectrum_buffer *buffer, libspectrum_tape *tape );
+
+libspectrum_error
 internal_tzx_read( libspectrum_tape *tape, const libspectrum_byte *buffer,
 		   const size_t length );
 
 libspectrum_error
 internal_tzx_write( libspectrum_buffer *buffer, libspectrum_tape *tape );
+
+libspectrum_error
+internal_tzx_write_pzx_block( libspectrum_buffer *buffer,
+                              libspectrum_tape_block *block );
+
+libspectrum_error
+internal_pzx_write( libspectrum_buffer *buffer, libspectrum_tape *tape );
 
 libspectrum_error
 internal_warajevo_read( libspectrum_tape *tape,
@@ -279,6 +324,11 @@ libspectrum_tape_block_internal_init(
                                 libspectrum_tape_block_state *iterator,
                                 libspectrum_tape *tape );
 
+/* Legacy polarity flags used only by internal tape encoders/decoders. */
+extern const int LIBSPECTRUM_TAPE_FLAGS_NO_EDGE;
+extern const int LIBSPECTRUM_TAPE_FLAGS_LEVEL_LOW;
+extern const int LIBSPECTRUM_TAPE_FLAGS_LEVEL_HIGH;
+
 libspectrum_error
 libspectrum_tape_get_next_edge_internal( libspectrum_dword *tstates, int *flags,
                                          libspectrum_tape *tape,
@@ -301,7 +351,7 @@ typedef struct libspectrum_hdf_header {
 typedef struct libspectrum_ide_drive {
 
   /* HDF filepointer and information */
-  RFILE *disk;
+  FILE *disk;
   libspectrum_word data_offset;
   libspectrum_word sector_size;
   libspectrum_hdf_header hdf;
@@ -372,9 +422,10 @@ extern const int LIBSPECTRUM_BITS_IN_BYTE;
 char*
 libspectrum_safe_strdup( const char *src );
 
-size_t
-libspectrum_parse_dotted_version( const char *string, int *parts,
-                                  size_t count );
+/* Metadata text conversion: 0 UTF-8 to CP1252, 1 CP1252 to UTF-8,
+   2 UTF-8 sanitisation, 3 UTF-8 to ASCII. The caller owns the result. */
+libspectrum_error internal_tape_text_convert( const char *text, int mode,
+                                             char **result );
 
 /* glib replacement functions */
 
@@ -385,16 +436,13 @@ libspectrum_slist_cleanup( void );
 void
 libspectrum_hashtable_cleanup( void );
 
-#ifdef HAVE_STDATOMIC_H
 #include <stdatomic.h>
 
 void
-atomic_lock( atomic_char *lock_ptr );
+atomic_lock( atomic_flag *lock_ptr );
 
 void
-atomic_unlock( atomic_char *lock_ptr );
-
-#endif				/* #ifdef HAVE_STDATOMIC_H */
+atomic_unlock( atomic_flag *lock_ptr );
 
 #endif				/* #ifndef HAVE_LIB_GLIB */
 

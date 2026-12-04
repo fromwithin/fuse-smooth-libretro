@@ -1,5 +1,5 @@
 /* ts2068.c: Timex TS2068 specific routines
-   Copyright (c) 1999-2015 Philip Kendall, Fredrick Meunier, Witold Filipczyk,
+   Copyright (c) 1999-2021 Philip Kendall, Fredrick Meunier, Witold Filipczyk,
                            Darren Salt
 
    This program is free software; you can redistribute it and/or modify
@@ -22,11 +22,11 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
 #include <string.h>
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "machine.h"
 #include "machines.h"
@@ -39,7 +39,7 @@
 #include "tc2068.h"
 #include "ui/ui.h"
 
-static int ts2068_reset( void );
+static int ts2068_reset( int hard_reset, libspectrum_snap *snap );
 
 int
 ts2068_init( fuse_machine_info *machine )
@@ -65,16 +65,16 @@ ts2068_init( fuse_machine_info *machine )
 }
 
 static int
-ts2068_reset( void )
+ts2068_reset( int hard_reset, libspectrum_snap *snap )
 {
   size_t i, j;
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_ts2068_0,
-                            settings_default.rom_ts2068_0, 0x4000 );
+                            settings_default.rom_ts2068_0, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 1, settings_current.rom_ts2068_1,
-                            settings_default.rom_ts2068_1, 0x2000 );
+                            settings_default.rom_ts2068_1, 0x2000, snap );
   if( error ) return error;
 
   /* 0x0000: ROM 0 */
@@ -111,12 +111,13 @@ ts2068_reset( void )
       exrom_page->page_num = i;
     }
 
-  tc2068_tc2048_common_reset();
+  tc2068_tc2048_common_reset( hard_reset );
 
-  error = dck_reset();
+  error = dck_reset( hard_reset );
   if( error ) {
     ui_error( UI_ERROR_INFO, "Ignoring Timex dock file '%s'",
             settings_current.dck_file );
+    dck_eject();
   }
 
   return 0;

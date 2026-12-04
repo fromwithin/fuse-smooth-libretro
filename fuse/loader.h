@@ -1,5 +1,5 @@
 /* loader.h: loader detection
-   Copyright (c) 2006 Philip Kendall
+   Copyright (c) 2006-2017 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,12 +24,14 @@
 #ifndef FUSE_LOADER_H
 #define FUSE_LOADER_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 void loader_frame( libspectrum_dword frame_length );
 void loader_tape_play( void );
 void loader_tape_stop( void );
 void loader_detect_loader( void );
 void loader_set_acceleration_flags( int flags, int from_acceleration );
+
+int loader_unittest( void );
 
 #endif			/* #ifndef FUSE_LOADER_H */

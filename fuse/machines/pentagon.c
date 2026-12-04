@@ -1,7 +1,7 @@
 /* pentagon.c: Pentagon 128K specific routines, this is intended to be a 1991
                era Pentagon machine with Beta 128 and AY as described in the
                Russian Speccy FAQ and emulated on most Spectrum emulators.
-   Copyright (c) 1999-2012 Philip Kendall and Fredrick Meunier
+   Copyright (c) 1999-2021 Philip Kendall and Fredrick Meunier
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -24,9 +24,9 @@
 
 */
 
-#include <config.h>
+#include "config.h"
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 #include "compat.h"
 #include "machine.h"
@@ -54,7 +54,7 @@ static module_info_t pentagon_module_info = {
 
 };
 
-static int pentagon_reset( void );
+static int pentagon_reset( int hard_reset, libspectrum_snap *snap );
 
 libspectrum_byte
 pentagon_select_1f_read( libspectrum_word port, libspectrum_byte *attached )
@@ -86,7 +86,8 @@ pentagon_select_ff_read( libspectrum_word port, libspectrum_byte *attached )
 
   data = beta_sp_read( port, &tmpattached );
   if( !tmpattached )
-    data = spectrum_unattached_port(port);
+    data = spectrum_unattached_port();
+
   *attached = 0xff; /* TODO: check this */
   return data;
 }
@@ -124,15 +125,15 @@ pentagon_init( fuse_machine_info *machine )
 }
 
 static int
-pentagon_reset(void)
+pentagon_reset( int hard_reset, libspectrum_snap *snap )
 {
   int error;
 
   error = machine_load_rom( 0, settings_current.rom_pentagon_0,
-                            settings_default.rom_pentagon_0, 0x4000 );
+                            settings_default.rom_pentagon_0, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom( 1, settings_current.rom_pentagon_1,
-                            settings_default.rom_pentagon_1, 0x4000 );
+                            settings_default.rom_pentagon_1, 0x4000, snap );
   if( error ) return error;
   error = machine_load_rom_bank( beta_memory_map_romcs, 0,
                                  settings_current.rom_pentagon_2,

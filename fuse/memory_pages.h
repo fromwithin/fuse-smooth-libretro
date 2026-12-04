@@ -1,5 +1,5 @@
 /* memory_pages.h: memory access routines
-   Copyright (c) 2003-2016 Philip Kendall
+   Copyright (c) 2003-2017 Philip Kendall
    Copyright (c) 2015 Stuart Brady
 
    This program is free software; you can redistribute it and/or modify
@@ -25,7 +25,7 @@
 #ifndef FUSE_MEMORY_PAGES_H
 #define FUSE_MEMORY_PAGES_H
 
-#include <libspectrum.h>
+#include "libspectrum.h"
 
 /* Register a new memory source */
 int memory_source_register( const char *description );
@@ -43,6 +43,12 @@ extern int memory_source_dock; /* Timex DOCK */
 extern int memory_source_exrom; /* Timex EXROM */
 extern int memory_source_any; /* Used by the debugger to signify an absolute address */
 extern int memory_source_none; /* No memory attached here */
+
+typedef struct memory_rom_bank {
+  libspectrum_byte *data;
+  size_t length;
+  int save_to_snapshot;
+} memory_rom_bank;
 
 typedef struct memory_page {
 
@@ -120,6 +126,12 @@ libspectrum_byte *memory_pool_allocate( size_t length );
 libspectrum_byte *memory_pool_allocate_persistent( size_t length,
                                                    int persistent );
 void memory_pool_free( void );
+void memory_rom_bank_clear( memory_rom_bank *bank );
+int memory_rom_bank_set( memory_rom_bank *bank,
+                         const libspectrum_byte *data, size_t length,
+                         int save_to_snapshot );
+void memory_rom_bank_map( const memory_rom_bank *bank, memory_page *map,
+                          int page_num );
 
 /* Map in alternate bank if ROMCS is set */
 void memory_romcs_map( void );

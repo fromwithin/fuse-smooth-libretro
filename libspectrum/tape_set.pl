@@ -1,7 +1,7 @@
 #!/usr/bin/perl -w
 
 # tape_set.pl: generate the 'set' functions for libspectrum_tape_block
-# Copyright (c) 2003 Philip Kendall
+# Copyright (c) 2003,2021 Philip Kendall
 
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@ use strict;
 
 print << "CODE";
 /* tape_set.c: 'set' functions for libspectrum_tape_block
-   Copyright (c) 2003 Philip Kendall
+   Copyright (c) 2003,2021 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -72,6 +72,7 @@ sub trailer ($) {
       return LIBSPECTRUM_ERROR_INVALID;
   }
 
+  libspectrum_tape_block_changed( block );
   return LIBSPECTRUM_ERROR_NONE;
 }
 
@@ -89,6 +90,15 @@ while( <> ) {
 	my( $type, $member ) = split;
 
 	$member ||= $name;
+
+        if( $name eq 'level' && $type eq 'rle_pulse' ) {
+            print "    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:\n";
+            print "      if( level < -1 || level > 1 ) return LIBSPECTRUM_ERROR_INVALID;\n";
+            print "      block->types.rle_pulse.has_initial_level = level != -1;\n";
+            print "      block->types.rle_pulse.initial_level = level == 1;\n";
+            print "      break;\n";
+            next;
+        }
 
 	printf "    case LIBSPECTRUM_TAPE_BLOCK_%s: block->types.$type.$member = %s$name; break;\n",
             uc $type, $pointer ? '*' : '';

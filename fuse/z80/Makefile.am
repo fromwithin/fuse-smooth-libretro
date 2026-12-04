@@ -85,12 +85,8 @@ z80_coretest_CPPFLAGS = $(GLIB_CFLAGS) $(LIBSPECTRUM_CFLAGS) -DCORETEST
 z80/coretest.o: $(srcdir)/z80/coretest.c
 	$(AM_V_CC)$(COMPILE) -DCORETEST -c $(srcdir)/z80/coretest.c -o $@
 
-z80/z80_coretest.o: z80/z80_ops.c
+z80/z80_coretest.o: z80/z80_ops.c $(top_builddir)/config.h
 	$(AM_V_CC)$(COMPILE) -DCORETEST -c $(srcdir)/z80/z80_ops.c -o $@
-
-test: z80/coretest
-	z80/coretest $(srcdir)/z80/tests/tests.in > z80/tests.actual
-	cmp z80/tests.actual $(srcdir)/z80/tests/tests.expected
 
 CLEANFILES += \
               z80/opcodes_base.c \

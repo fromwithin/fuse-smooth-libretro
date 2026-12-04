@@ -1,8 +1,8 @@
 Fuse has been brought to you by:
 
-* Matan Ziv-Av: SVGAlib and framebuffer user interfaces, the glib
-  replacement code, some work on the sound code and the original
-  `widget' code.
+* Matan Ziv-Av: the old SVGAlib and the framebuffer user interfaces, the
+  glib replacement code, some work on the sound code and the original
+  `widget' code
 
 * Russell Marks: the generic and OSS-specific sound code, the man page,
   the Kempston joystick emulation and lots of bug reports and fixes.
@@ -46,7 +46,9 @@ Fuse has been brought to you by:
 
 * Bjoern Giesler: the original Wii port.
 
-* Shay Green: the Blip_Buffer band pass filter for beeper and AY output.
+* Shay Green: the Blip_Buffer band pass filter for beeper and AY output,
+  and the snes_ntsc composite-video filter library used by the NTSC TV
+  and PAL TV scalers.
 
 * Michael D Wynne: the Opus Discovery emulation (for EightyOne).
 

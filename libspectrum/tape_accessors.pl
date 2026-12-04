@@ -1,7 +1,7 @@
 #!/usr/bin/perl -w
 
 # tape_accessors.pl: generate accessor functions for libspectrum_tape_block
-# Copyright (c) 2003 Philip Kendall
+# Copyright (c) 2003,2021 Philip Kendall
 
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@ use strict;
 
 print << "CODE";
 /* tape_accessors.c: accessor functions for libspectrum_tape_block
-   Copyright (c) 2003 Philip Kendall
+   Copyright (c) 2003,2021 Philip Kendall
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -87,6 +87,13 @@ while( <> ) {
 	my( $type, $member ) = split;
 
 	$member ||= $name;
+
+        if( $name eq 'level' && $type eq 'rle_pulse' ) {
+            print "    case LIBSPECTRUM_TAPE_BLOCK_RLE_PULSE:\n";
+            print "      return block->types.rle_pulse.has_initial_level ?\n";
+            print "        block->types.rle_pulse.initial_level : -1;\n";
+            next;
+        }
 
 	printf "    case LIBSPECTRUM_TAPE_BLOCK_%s: return %sblock->types.$type.$member%s;\n",
 	    uc $type, $pointer ? '&' : '', $indexed ? '[ index ]' : '';
