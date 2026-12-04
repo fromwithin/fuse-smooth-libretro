@@ -1,10 +1,12 @@
 # fuse-smooth-libretro
 
-**fuse-smooth-libretro** is the RetroArch core of fuse-smooth, Fuse 1.10.1 with **Elastic Frames** and a **Target Frame Rate** option, which remove the slowdown in Spectrum games that drop frames when the screen is busy, or play them at a steady rate (see Core Options below). It is based on [fuse-libretro](https://github.com/libretro/fuse-libretro), updated from Fuse 1.6.0 to 1.10.1 and libspectrum 1.8.0.
+**fuse-smooth-libretro** is the RetroArch core of [fuse-smooth](https://github/fromwithin/fuse-smooth), which is Fuse with an additional feature that attempts to lock games to a user-specified frame rate to remove the slowdown in games that drop frames when the screen is busy, or play them at a steady rate (see Core Options below). It is based on [fuse-libretro](https://github.com/libretro/fuse-libretro), updated from Fuse 1.6.0 to 1.10.1 and libspectrum 1.8.0.
 
 The core is built as `fuse_smooth_libretro` and reports itself as "Fuse Smooth", so it installs alongside the official Fuse core, keeps its own core options, overrides, saves and states, and is not replaced by RetroArch's core updater. To install it, copy the built core into RetroArch's `cores` folder and `fuse_smooth_libretro.info` into its `info` folder (both folders are listed under Settings > Directory).
 
 Version numbers follow fuse-smooth: `1.10.1-smooth.1` is Fuse 1.10.1 with the first fuse-smooth release.
+
+Original fuse-libretro readme follows with updated version numbers.
 
 **fuse-libretro** is a perpetual *work in progress* port of the [Fuse Unix Spectrum Emulator](http://fuse-emulator.sourceforge.net/) to [libretro](http://www.libretro.com/). The port was originally developed on Windows with MinGW (32 bits), but it's known to compile and run on Linux x86/x64 and ARM and other systems. **fuse-libretro** has been tested with the latest RetroArch releases and some [Lakka](http://www.lakka.tv/) builds.
 
