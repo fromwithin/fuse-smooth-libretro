@@ -34,7 +34,7 @@
 #include "peripherals/sound/specdrum.h"
 #include "spectrum.h"
 
-typedef libspectrum_byte (*spectrum_unattached_port_fn)( void );
+typedef libspectrum_byte (*spectrum_unattached_port_fn)( libspectrum_word port );
 
 /* How long do things take to happen; fields are pulled from libspectrum
    via the libspectrum_timings_* functions */

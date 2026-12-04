@@ -55,7 +55,6 @@
 #include "peripherals/if2.h"
 #include "pokefinder/pokemem.h"
 #include "rzx.h"
-#include "screenshot.h"
 #include "settings.h"
 #include "snapshot.h"
 #include "tape.h"
@@ -355,8 +354,16 @@ utils_find_file_path( const char *filename, char *ret_path,
 #ifdef AMIGA
     bytes_written = snprintf( ret_path, PATH_MAX, "%s%s", ctx.path, filename );
 #else
-    bytes_written = snprintf( ret_path, PATH_MAX, "%s" FUSE_DIR_SEP_STR "%s",
-        ctx.path, filename );
+    /* Only separate the two components when there is a directory component
+       to separate. A build whose compat layer has no search directories to
+       offer (the libretro one hands back a single empty path, because its
+       assets are baked into the binary) would otherwise turn every lookup
+       into "<sep>name" - "\48.rom" on Windows - which is not the relative
+       name the caller asked for, reads as rooted at the current drive, and
+       goes on to be concatenated into whatever path the caller builds
+       next. */
+    bytes_written = snprintf( ret_path, PATH_MAX, "%s%s%s", ctx.path,
+        ctx.path[0] ? FUSE_DIR_SEP_STR : "", filename );
 #endif
     if( bytes_written < PATH_MAX && compat_file_exists(ret_path) ) return 0;
   }
@@ -598,36 +605,19 @@ utils_read_auxiliary_file( const char *filename, utils_file *file,
   int error;
   compat_fd fd;
 
+#ifdef __PS3__
+  char fullpath[256];
+  snprintf( fullpath, sizeof( fullpath ), "%s/%s", compat_get_config_path(),
+            filename );
+  fd = utils_find_auxiliary_file( fullpath, type );
+#else
   fd = utils_find_auxiliary_file( filename, type );
+#endif
   if( fd == COMPAT_FILE_OPEN_FAILED ) return -1;
 
   utils_file_init( file, filename );
   error = utils_read_fd( fd, filename, file );
   if( error ) return error;
-
-  return 0;
-}
-
-int
-utils_read_screen( const char *filename, utils_file *screen )
-{
-  int error;
-
-  error = utils_read_auxiliary_file( filename, screen, UTILS_AUXILIARY_LIB );
-  if( error == -1 ) {
-    ui_error( UI_ERROR_ERROR, "couldn't find screen picture ('%s')",
-	      filename );
-    return 1;
-  }
-
-  if( error ) return error;
-
-  if( screen->length != STANDARD_SCR_SIZE ) {
-    utils_close_file( screen );
-    ui_error( UI_ERROR_ERROR, "screen picture ('%s') is not %d bytes long",
-	      filename, STANDARD_SCR_SIZE );
-    return 1;
-  }
 
   return 0;
 }

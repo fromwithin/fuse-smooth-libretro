@@ -835,7 +835,7 @@ port_mdr_out( libspectrum_byte val )
  
     if( mdr->motor_on && mdr->inserted ) {
 #ifdef IF1_DEBUG_MDR
-      fprintf(stderr, "#%05d  %03d(%03d): 0x%02x\n",
+      fprintf( stderr, "#%05d  %03d(%03d): 0x%02x\n",
     			mdr->head_pos, mdr->transfered, mdr->max_bytes, val );
 #endif
       block = mdr->head_pos / 543 + ( mdr->max_bytes == 15 ? 0 : 256 );
@@ -1309,7 +1309,7 @@ if1_mdr_write( int which, const char *filename )
 void
 if1_plug( const char *filename, int what )
 {
-#ifdef WIN32
+#if defined(WIN32) || defined(__PS3__)
   ui_error( UI_ERROR_ERROR, "Not yet implemented on Win32" );
   return; 
 #else
@@ -1319,6 +1319,15 @@ if1_plug( const char *filename, int what )
   case 1:
     if( if1_ula.fd_r >= 0 )
       close( if1_ula.fd_r );
+    /* Deliberately not libretro VFS. These are the Interface 1 RS-232 and
+       SpeccyNet endpoints: on a host they are normally serial devices or
+       FIFOs rather than regular files, and the code below depends on
+       O_NONBLOCK semantics - read() returning 0 when no byte is ready.
+       libretro's VFS models regular files, has no non-blocking mode and no
+       character-device support, so routing these through filestream_* would
+       change behaviour rather than preserve it. Nothing in the core's
+       option set can populate settings_current.rs232_rx/tx, so this path is
+       unreachable in the libretro build in any case. */
     fd = if1_ula.fd_r = open( filename, O_RDWR | O_NONBLOCK );
     if( fcntl( fd, F_SETFL, O_RDONLY | O_NONBLOCK ) )
       ui_error( UI_ERROR_ERROR, "Cannot set O_RDONLY on '%s': %s",

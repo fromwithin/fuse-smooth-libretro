@@ -158,7 +158,7 @@ debugger_expression_new_number( libspectrum_dword number, int pool )
 {
   debugger_expression *exp;
 
-  exp = mempool_new( pool, debugger_expression, 1 );
+  exp = fuse_mempool_new( pool, debugger_expression, 1 );
 
   exp->type = DEBUGGER_EXPRESSION_TYPE_INTEGER;
   exp->precedence = PRECEDENCE_ATOMIC;
@@ -173,7 +173,7 @@ debugger_expression_new_binaryop( int operation, debugger_expression *operand1,
 {
   debugger_expression *exp;
 
-  exp = mempool_new( pool, debugger_expression, 1 );
+  exp = fuse_mempool_new( pool, debugger_expression, 1 );
 
   exp->type = DEBUGGER_EXPRESSION_TYPE_BINARYOP;
   exp->precedence = binaryop_precedence( operation );
@@ -191,7 +191,7 @@ debugger_expression_new_unaryop( int operation, debugger_expression *operand,
 {
   debugger_expression *exp;
 
-  exp = mempool_new( pool, debugger_expression, 1 );
+  exp = fuse_mempool_new( pool, debugger_expression, 1 );
 
   exp->type = DEBUGGER_EXPRESSION_TYPE_UNARYOP;
   exp->precedence = unaryop_precedence( operation );
@@ -216,7 +216,7 @@ debugger_expression_new_system_variable( const char *type, const char *detail,
     return NULL;
   }
 
-  exp = mempool_new( pool, debugger_expression, 1 );
+  exp = fuse_mempool_new( pool, debugger_expression, 1 );
 
   exp->type = DEBUGGER_EXPRESSION_TYPE_SYSVAR;
   exp->precedence = PRECEDENCE_ATOMIC;
@@ -230,11 +230,11 @@ debugger_expression_new_variable( const char *name, int pool )
 {
   debugger_expression *exp;
 
-  exp = mempool_new( pool, debugger_expression, 1 );
+  exp = fuse_mempool_new( pool, debugger_expression, 1 );
 
   exp->type = DEBUGGER_EXPRESSION_TYPE_VARIABLE;
   exp->precedence = PRECEDENCE_ATOMIC;
-  exp->types.variable = mempool_strdup( pool, name );
+  exp->types.variable = fuse_mempool_strdup( pool, name );
 
   return exp;
 }
@@ -689,7 +689,7 @@ eval_integer_test( libspectrum_dword value, libspectrum_dword expected )
   debugger_expression *expr;
   libspectrum_dword result;
 
-  expr = debugger_expression_new_number( value, MEMPOOL_UNTRACKED );
+  expr = debugger_expression_new_number( value, FUSE_MEMPOOL_UNTRACKED );
   result = debugger_expression_evaluate( expr );
   debugger_expression_delete( expr );
 
@@ -709,7 +709,7 @@ eval_variable_test( const char *name, libspectrum_dword expected,
   debugger_expression *expr;
   libspectrum_dword result;
 
-  expr = debugger_expression_new_variable( name, MEMPOOL_UNTRACKED );
+  expr = debugger_expression_new_variable( name, FUSE_MEMPOOL_UNTRACKED );
   result = debugger_expression_evaluate( expr );
   debugger_expression_delete( expr );
 
@@ -729,9 +729,9 @@ eval_binary_test( int op, libspectrum_dword v1, libspectrum_dword v2,
   debugger_expression *left, *right, *expr;
   libspectrum_dword result;
 
-  left  = debugger_expression_new_number( v1, MEMPOOL_UNTRACKED );
-  right = debugger_expression_new_number( v2, MEMPOOL_UNTRACKED );
-  expr  = debugger_expression_new_binaryop( op, left, right, MEMPOOL_UNTRACKED );
+  left  = debugger_expression_new_number( v1, FUSE_MEMPOOL_UNTRACKED );
+  right = debugger_expression_new_number( v2, FUSE_MEMPOOL_UNTRACKED );
+  expr  = debugger_expression_new_binaryop( op, left, right, FUSE_MEMPOOL_UNTRACKED );
   result = debugger_expression_evaluate( expr );
   debugger_expression_delete( expr );
 
@@ -751,8 +751,8 @@ eval_unary_test( int op, libspectrum_dword v, libspectrum_dword expected,
   debugger_expression *operand, *expr;
   libspectrum_dword result;
 
-  operand = debugger_expression_new_number( v, MEMPOOL_UNTRACKED );
-  expr    = debugger_expression_new_unaryop( op, operand, MEMPOOL_UNTRACKED );
+  operand = debugger_expression_new_number( v, FUSE_MEMPOOL_UNTRACKED );
+  expr    = debugger_expression_new_unaryop( op, operand, FUSE_MEMPOOL_UNTRACKED );
   result  = debugger_expression_evaluate( expr );
   debugger_expression_delete( expr );
 
@@ -921,30 +921,30 @@ debugger_expression_unittest( void )
 
   r += deparse_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 + 0x4", "deparse-add" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '%',
-      debugger_expression_new_number( 10, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number(  3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 10, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number(  3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xa % 0x3", "deparse-mod" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LEFT_SHIFT,
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x1 << 0x3", "deparse-lshift" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_RIGHT_SHIFT,
-      debugger_expression_new_number( 16, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number(  2, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 16, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number(  2, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x10 >> 0x2", "deparse-rshift" );
 
   /* is_non_associative('%') fix: deparsing (3 * 4) % 5 must bracket the
@@ -953,76 +953,76 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( '%',
       debugger_expression_new_binaryop( '*',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "( 0x3 * 0x4 ) % 0x5", "deparse-mod-non-assoc" );
 
   /* Plain arithmetic operators without deparse coverage yet */
   r += deparse_test(
     debugger_expression_new_binaryop( '-',
-      debugger_expression_new_number( 7, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 7, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x7 - 0x3", "deparse-sub" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '*',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 * 0x4", "deparse-mul" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '/',
-      debugger_expression_new_number( 12, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number(  4, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 12, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number(  4, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xc / 0x4", "deparse-div" );
 
   /* Comparison operators */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_EQUAL_TO,
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 6, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 6, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x5 == 0x6", "deparse-eq" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_NOT_EQUAL_TO,
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 6, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 6, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x5 != 0x6", "deparse-ne" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '<',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < 0x5", "deparse-lt" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '>',
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x5 > 0x3", "deparse-gt" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LESS_THAN_OR_EQUAL_TO,
-      debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x4 <= 0x5", "deparse-lte" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_GREATER_THAN_OR_EQUAL_TO,
-      debugger_expression_new_number( 6, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 6, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x6 >= 0x5", "deparse-gte" );
 
   /* Comparison non-associativity: at equal precedence the result is always
@@ -1032,34 +1032,34 @@ debugger_expression_unittest( void )
   /* 3 == (4 == 5): right operand at equal EQUALITY precedence — brackets */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_EQUAL_TO,
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_EQUAL_TO,
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 == ( 0x4 == 0x5 )", "deparse-eq-non-assoc" );
 
   /* 3 < (4 < 5): right operand at equal COMPARISON precedence — brackets */
   r += deparse_test(
     debugger_expression_new_binaryop( '<',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '<',
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < ( 0x4 < 0x5 )", "deparse-lt-non-assoc-right" );
 
   /* (3 < 4) < 5: left operand at equal COMPARISON precedence — brackets */
   r += deparse_test(
     debugger_expression_new_binaryop( '<',
       debugger_expression_new_binaryop( '<',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "( 0x3 < 0x4 ) < 0x5", "deparse-lt-non-assoc-left" );
 
   /* (3 < 4) == 5: COMPARISON child of EQUALITY parent — higher prec, no
@@ -1067,60 +1067,60 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_EQUAL_TO,
       debugger_expression_new_binaryop( '<',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < 0x4 == 0x5", "deparse-lt-inside-eq" );
 
   /* 3 < (4 == 5): EQUALITY child of COMPARISON parent — lower prec forces
      brackets so re-parsing does not swap to (3 < 4) == 5 */
   r += deparse_test(
     debugger_expression_new_binaryop( '<',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_EQUAL_TO,
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < ( 0x4 == 0x5 )", "deparse-eq-inside-lt" );
 
   /* Bitwise operators */
   r += deparse_test(
     debugger_expression_new_binaryop( '&',
-      debugger_expression_new_number( 0xF0, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 0xFF, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xF0, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xFF, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xf0 & 0xff", "deparse-bitwise-and" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '^',
-      debugger_expression_new_number( 0xFF, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 0x0F, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xFF, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0x0F, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xff ^ 0xf", "deparse-bitwise-xor" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( '|',
-      debugger_expression_new_number( 0x0F, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 0xF0, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0x0F, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xF0, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xf | 0xf0", "deparse-bitwise-or" );
 
   /* Logical operators */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_AND,
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x1 && 0x1", "deparse-logical-and" );
 
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_OR,
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 0, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x1 || 0x0", "deparse-logical-or" );
 
   /* Precedence interactions involving logical operators */
@@ -1129,12 +1129,12 @@ debugger_expression_unittest( void )
      needs no brackets because && binds more tightly */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_OR,
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_AND,
-        debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x1 || 0x1 && 0x0", "deparse-and-inside-or" );
 
   /* '&&' parent with '||' left child: || has lower precedence than &&
@@ -1142,11 +1142,11 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_AND,
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_OR,
-        debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "( 0x1 || 0x0 ) && 0x1", "deparse-or-inside-and" );
 
   /* Comparison operators have higher precedence than &&: 'a < b && c > d'
@@ -1154,83 +1154,83 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_AND,
       debugger_expression_new_binaryop( '<',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '>',
-        debugger_expression_new_number( 6, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 6, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < 0x5 && 0x6 > 0x4", "deparse-cmp-inside-and" );
 
   /* '&&' inside a comparison: && has lower precedence than '<' so the
      right operand must be bracketed */
   r += deparse_test(
     debugger_expression_new_binaryop( '<',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_LOGICAL_AND,
-        debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 < ( 0x1 && 0x1 )", "deparse-and-inside-cmp" );
 
   /* '*' parent with '%' child: % is non-associative so even though both
      have the same precedence, the child must be bracketed */
   r += deparse_test(
     debugger_expression_new_binaryop( '*',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '%',
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 * ( 0x4 % 0x5 )", "deparse-mul-mod-non-assoc-right" );
 
   /* Binary '-' is non-associative: 3-(4-2) must bracket the right operand */
   r += deparse_test(
     debugger_expression_new_binaryop( '-',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '-',
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 2, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 - ( 0x4 - 0x2 )", "deparse-sub-non-assoc" );
 
   /* '/' is non-associative: the right operand '/' at equal precedence always
      needs brackets so 12/(4/2) is not confused with (12/4)/2 */
   r += deparse_test(
     debugger_expression_new_binaryop( '/',
-      debugger_expression_new_number( 12, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 12, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '/',
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 2, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xc / ( 0x4 / 0x2 )", "deparse-div-non-assoc" );
 
   /* '<<' is non-associative: 1 << (2 << 3) brackets the right operand */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_LEFT_SHIFT,
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_LEFT_SHIFT,
-        debugger_expression_new_number( 2, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x1 << ( 0x2 << 0x3 )", "deparse-lshift-non-assoc" );
 
   /* '>>' is non-associative: 16 >> (4 >> 2) brackets the right operand */
   r += deparse_test(
     debugger_expression_new_binaryop( DEBUGGER_TOKEN_RIGHT_SHIFT,
-      debugger_expression_new_number( 16, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 16, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( DEBUGGER_TOKEN_RIGHT_SHIFT,
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 2, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x10 >> ( 0x4 >> 0x2 )", "deparse-rshift-non-assoc" );
 
   /* Mixed associativity at equal precedence: '+' is associative, '-' is
@@ -1241,12 +1241,12 @@ debugger_expression_unittest( void )
      is_non_associative(bottom_op) branch of brackets_necessary(). */
   r += deparse_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_number( 0xa, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xa, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '-',
-        debugger_expression_new_number( 0xb, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0xc, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0xb, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0xc, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0xa + ( 0xb - 0xc )", "deparse-sub-inside-add-right" );
 
   /* (a + b) - c: the parent '-' is non-associative, so the left operand
@@ -1256,11 +1256,11 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( '-',
       debugger_expression_new_binaryop( '+',
-        debugger_expression_new_number( 0xa, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0xb, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 0xc, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0xa, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0xb, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 0xc, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "( 0xa + 0xb ) - 0xc", "deparse-add-inside-sub-left" );
 
   /* Cross-precedence: lower-precedence child is bracketed inside a
@@ -1268,100 +1268,100 @@ debugger_expression_unittest( void )
   r += deparse_test(
     debugger_expression_new_binaryop( '*',
       debugger_expression_new_binaryop( '+',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "( 0x3 + 0x4 ) * 0x5", "deparse-add-inside-mul" );
 
   /* Higher-precedence child of lower-precedence parent needs no brackets */
   r += deparse_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
       debugger_expression_new_binaryop( '*',
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x3 + 0x4 * 0x5", "deparse-mul-inside-add" );
 
   /* Unary negation deparse: plain integer and expression requiring brackets */
   r += deparse_test(
     debugger_expression_new_unaryop( '-',
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "-0x5", "deparse-negate" );
 
   r += deparse_test(
     debugger_expression_new_unaryop( '-',
       debugger_expression_new_binaryop( '+',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "-( 0x3 + 0x4 )", "deparse-negate-expr" );
 
   /* Unary '!' deparse: plain integer (no brackets) and expression (brackets
      needed because '+' has lower precedence than '!') */
   r += deparse_test(
     debugger_expression_new_unaryop( '!',
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "!0x5", "deparse-logical-not" );
 
   r += deparse_test(
     debugger_expression_new_unaryop( '!',
       debugger_expression_new_binaryop( '+',
-        debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 4, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 4, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "!( 0x3 + 0x4 )", "deparse-logical-not-expr" );
 
   /* Unary '~' deparse: plain integer (no brackets) and expression (brackets
      needed because '|' has lower precedence than '~') */
   r += deparse_test(
     debugger_expression_new_unaryop( '~',
-      debugger_expression_new_number( 15, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 15, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "~0xf", "deparse-bitwise-not" );
 
   r += deparse_test(
     debugger_expression_new_unaryop( '~',
       debugger_expression_new_binaryop( '|',
-        debugger_expression_new_number( 0xF0, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0x0F, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0xF0, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0x0F, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "~( 0xf0 | 0xf )", "deparse-bitwise-not-expr" );
 
   r += deparse_test(
     debugger_expression_new_unaryop( DEBUGGER_TOKEN_DEREFERENCE,
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "[0x5]", "deparse-dereference" );
 
   r += deparse_test(
     debugger_expression_new_unaryop( DEBUGGER_TOKEN_DEREFERENCE,
       debugger_expression_new_binaryop( '+',
-        debugger_expression_new_number( 0x100, MEMPOOL_UNTRACKED ),
-        debugger_expression_new_number( 0x0f, MEMPOOL_UNTRACKED ),
-        MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0x100, FUSE_MEMPOOL_UNTRACKED ),
+        debugger_expression_new_number( 0x0f, FUSE_MEMPOOL_UNTRACKED ),
+        FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "[0x100 + 0xf]", "deparse-dereference-expr" );
 
   /* User-defined variable: deparse emits the name prefixed with '$' */
   r += deparse_test(
-    debugger_expression_new_variable( "counter", MEMPOOL_UNTRACKED ),
+    debugger_expression_new_variable( "counter", FUSE_MEMPOOL_UNTRACKED ),
     "$counter", "deparse-variable" );
 
   /* Variable inside a binary expression */
   r += deparse_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_variable( "counter", MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 1, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_variable( "counter", FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 1, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "$counter + 0x1", "deparse-variable-in-binop" );
 
   /* Variable evaluation: an unset variable returns 0 */
@@ -1377,9 +1377,9 @@ debugger_expression_unittest( void )
     debugger_expression *var, *two, *prod;
     libspectrum_dword result;
 
-    var  = debugger_expression_new_variable( "zz_x", MEMPOOL_UNTRACKED );
-    two  = debugger_expression_new_number( 2, MEMPOOL_UNTRACKED );
-    prod = debugger_expression_new_binaryop( '*', var, two, MEMPOOL_UNTRACKED );
+    var  = debugger_expression_new_variable( "zz_x", FUSE_MEMPOOL_UNTRACKED );
+    two  = debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED );
+    prod = debugger_expression_new_binaryop( '*', var, two, FUSE_MEMPOOL_UNTRACKED );
     result = debugger_expression_evaluate( prod );
     debugger_expression_delete( prod );
     if( result != 20 ) {
@@ -1395,48 +1395,48 @@ debugger_expression_unittest( void )
 
   /* INTEGER copy: eval and deparse */
   r += copy_eval_test(
-    debugger_expression_new_number( 99, MEMPOOL_UNTRACKED ),
+    debugger_expression_new_number( 99, FUSE_MEMPOOL_UNTRACKED ),
     99, "copy-eval-integer" );
 
   r += copy_deparse_test(
-    debugger_expression_new_number( 7, MEMPOOL_UNTRACKED ),
+    debugger_expression_new_number( 7, FUSE_MEMPOOL_UNTRACKED ),
     "0x7", "copy-deparse-integer" );
 
   /* UNARYOP copy: negate 5 → 0xFFFFFFFB */
   r += copy_eval_test(
     debugger_expression_new_unaryop( '-',
-      debugger_expression_new_number( 5, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 5, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     (libspectrum_dword)-5, "copy-eval-unaryop" );
 
   r += copy_deparse_test(
     debugger_expression_new_unaryop( '-',
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "-0x3", "copy-deparse-unaryop" );
 
   /* BINARYOP copy: 6 + 7 = 13 */
   r += copy_eval_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_number( 6, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 7, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 6, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 7, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     13, "copy-eval-binaryop" );
 
   r += copy_deparse_test(
     debugger_expression_new_binaryop( '+',
-      debugger_expression_new_number( 2, MEMPOOL_UNTRACKED ),
-      debugger_expression_new_number( 3, MEMPOOL_UNTRACKED ),
-      MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 2, FUSE_MEMPOOL_UNTRACKED ),
+      debugger_expression_new_number( 3, FUSE_MEMPOOL_UNTRACKED ),
+      FUSE_MEMPOOL_UNTRACKED ),
     "0x2 + 0x3", "copy-deparse-binaryop" );
 
   /* VARIABLE copy: zz_counter was set to 42 above */
   r += copy_eval_test(
-    debugger_expression_new_variable( "zz_counter", MEMPOOL_UNTRACKED ),
+    debugger_expression_new_variable( "zz_counter", FUSE_MEMPOOL_UNTRACKED ),
     42, "copy-eval-variable" );
 
   r += copy_deparse_test(
-    debugger_expression_new_variable( "zz_counter", MEMPOOL_UNTRACKED ),
+    debugger_expression_new_variable( "zz_counter", FUSE_MEMPOOL_UNTRACKED ),
     "$zz_counter", "copy-deparse-variable" );
 
   /* SYSVAR: register a read-only test sentinel that returns 42 */
@@ -1445,7 +1445,7 @@ debugger_expression_unittest( void )
 
   r += deparse_test(
     debugger_expression_new_system_variable( "test", "sentinel",
-                                             MEMPOOL_UNTRACKED ),
+                                             FUSE_MEMPOOL_UNTRACKED ),
     "test:sentinel", "deparse-sysvar" );
 
   /* System variable evaluation */
@@ -1454,7 +1454,7 @@ debugger_expression_unittest( void )
     libspectrum_dword result;
 
     expr = debugger_expression_new_system_variable( "test", "sentinel",
-                                                    MEMPOOL_UNTRACKED );
+                                                    FUSE_MEMPOOL_UNTRACKED );
     result = debugger_expression_evaluate( expr );
     debugger_expression_delete( expr );
     if( result != 42 ) {
@@ -1467,25 +1467,25 @@ debugger_expression_unittest( void )
   /* SYSVAR copy: original deleted before copy is used */
   r += copy_eval_test(
     debugger_expression_new_system_variable( "test", "sentinel",
-                                             MEMPOOL_UNTRACKED ),
+                                             FUSE_MEMPOOL_UNTRACKED ),
     42, "copy-eval-sysvar" );
 
   r += copy_deparse_test(
     debugger_expression_new_system_variable( "test", "sentinel",
-                                             MEMPOOL_UNTRACKED ),
+                                             FUSE_MEMPOOL_UNTRACKED ),
     "test:sentinel", "copy-deparse-sysvar" );
 
   /* Deparse in decimal base: small value and a value > INT_MAX */
   debugger_output_base = 10;
 
   r += deparse_test(
-    debugger_expression_new_number( 42, MEMPOOL_UNTRACKED ),
+    debugger_expression_new_number( 42, FUSE_MEMPOOL_UNTRACKED ),
     "42", "deparse-decimal-small" );
 
   /* 0x80000000 is 2147483648 as uint32_t but -2147483648 as int32_t.
      Using %d (signed) would produce the wrong negative result; %u is correct. */
   r += deparse_test(
-    debugger_expression_new_number( 0x80000000, MEMPOOL_UNTRACKED ),
+    debugger_expression_new_number( 0x80000000, FUSE_MEMPOOL_UNTRACKED ),
     "2147483648", "deparse-decimal-large" );
 
   debugger_output_base = saved_base;

@@ -101,13 +101,19 @@ print hashline( __LINE__ ), << 'CODE';
 #include "utils.h"
 
 /* The name of our configuration file */
-#ifdef WIN32
+#if defined (WIN32) || defined (__PS3__)
 #define CONFIG_FILE_NAME "fuse.cfg"
 #define FALLBACK_CONFIG_FILE_NAME CONFIG_FILE_NAME
 #else				/* #ifdef WIN32 */
 #define CONFIG_FILE_NAME "fuserc"
 #define FALLBACK_CONFIG_FILE_NAME ".fuserc"
 #endif				/* #ifdef WIN32 */
+
+/* This core is configured entirely through libretro core options and never
+   parses a command line, so there is no getopt_long() to call. Stub it out
+   rather than dragging in a getopt implementation that can only ever return
+   "no more options". */
+#define getopt_long(argc, argv, optstring, longopts, longindex) (-1)
 
 /* The current settings of options, etc */
 settings_info settings_current;
@@ -159,8 +165,15 @@ settings_init( int *first_arg, int argc, char **argv )
     if( error ) return error;
   }
 
-  error = settings_command_line( &settings_current, first_arg, argc, argv );
-  if( error ) return error;
+  /* With getopt_long() stubbed out above, settings_command_line() can only
+     walk off the end of an empty argv; skip it entirely when the frontend
+     passed nothing to parse. */
+  if( argc > 1 ) {
+    error = settings_command_line( &settings_current, first_arg, argc, argv );
+    if( error ) return error;
+  } else {
+    *first_arg = 1;
+  }
 
 #ifdef ENABLE_AUTOMATION
   if( automation_validate_scenario() ) return 1;
@@ -420,7 +433,7 @@ CODE
 static int
 read_config_file( settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ];
+  const char *cfgdir; char *path;
   int error;
   settings_info new_settings;
 
@@ -428,15 +441,28 @@ read_config_file( settings_info *settings )
 
   cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
 
+  /* A build whose compat layer has no config directory to offer (the
+     libretro one returns the empty string, because the core is configured
+     through core options and has no config file at all) would otherwise
+     compose "/" CONFIG_FILE_NAME and look for that on every load - a path
+     rooted at the current drive, for a file that by design never exists.
+     No directory means no config file. */
+  if( !*cfgdir ) return 0;
+
+  /* PATH_MAX bytes, on the heap rather than in this frame: this runs on the
+     content-loading path, where libretro frontends may give the core thread
+     little stack to spare. */
+  path = libspectrum_new( char, PATH_MAX );
+
   snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
 
   /* See if the file exists; if doesn't, it's not a problem */
   if( !compat_file_exists( path ) ) {
     /* Look for the config file in the fallback location, if there is one */
     const char *fallbackdir = compat_get_fallback_config_path();
-    if( !fallbackdir ) return 0;
+    if( !fallbackdir ) { libspectrum_free( path ); return 0; }
     snprintf( path, PATH_MAX, "%s/%s", fallbackdir, FALLBACK_CONFIG_FILE_NAME );
-    if( !compat_file_exists( path ) ) return 0;
+    if( !compat_file_exists( path ) ) { libspectrum_free( path ); return 0; }
   }
 
   memset( &new_settings, 0, sizeof( new_settings ) );
@@ -447,6 +473,7 @@ read_config_file( settings_info *settings )
     settings_free( &new_settings );
     ui_error( UI_ERROR_WARNING,
               "ignoring unrecognised config file '%s'; using defaults", path );
+    libspectrum_free( path );
     return 0;
   }
 
@@ -455,10 +482,12 @@ read_config_file( settings_info *settings )
     settings_free( &new_settings );
     ui_error( UI_ERROR_WARNING,
               "ignoring unrecognised config file '%s'; using defaults", path );
+    libspectrum_free( path );
     return 0;
   }
 
   utils_close_file( &file );
+  libspectrum_free( path );
 
   settings_copy_internal( settings, &new_settings );
   settings_free( &new_settings );
@@ -615,6 +644,11 @@ settings_write_config( settings_info *settings )
   compat_fd doc;
 
   cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
+
+  /* See read_config_file(): with no config directory this would compose
+     "/" CONFIG_FILE_NAME and create it at the root of the current drive.
+     There is nowhere to save to, so don't. */
+  if( !*cfgdir ) return 0;
 
   snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
 
@@ -1032,7 +1066,7 @@ CODE
 
 foreach my $name ( sort keys %options ) {
     if( $options{$name}->{type} eq 'string' ) {
-	print "  if( settings->$name ) libspectrum_free( settings->$name );\n";
+	print "  if( settings->$name ) { libspectrum_free( settings->$name ); settings->$name = NULL; }\n";
     }
 }
 

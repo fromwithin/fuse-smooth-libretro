@@ -1206,7 +1206,7 @@ case 50:
 YY_RULE_SETUP
 #line 130 "debugger/commandl.l"
 { char *dest, *source;
-  yylval.string = mempool_malloc( debugger_memory_pool, strlen( yytext ) + 1 );
+  yylval.string = fuse_mempool_malloc( debugger_memory_pool, strlen( yytext ) + 1 );
   /* remove escape characters */
   dest = yylval.string;
   source = yytext;
@@ -1222,7 +1222,7 @@ YY_RULE_SETUP
 case 51:
 YY_RULE_SETUP
 #line 144 "debugger/commandl.l"
-{ yylval.string = mempool_strdup( debugger_memory_pool, yytext + 1 ); return VARIABLE; }
+{ yylval.string = fuse_mempool_strdup( debugger_memory_pool, yytext + 1 ); return VARIABLE; }
 	YY_BREAK
 case 52:
 /* rule 52 can match eol */
@@ -1252,7 +1252,7 @@ YY_RULE_SETUP
 case 56:
 YY_RULE_SETUP
 #line 160 "debugger/commandl.l"
-{ yylval.string = mempool_strdup( debugger_memory_pool, yytext ); return STRING; }
+{ yylval.string = fuse_mempool_strdup( debugger_memory_pool, yytext ); return STRING; }
 	YY_BREAK
 case 57:
 /* rule 57 can match eol */

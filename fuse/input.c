@@ -269,11 +269,6 @@ keypress( const input_event_key_t *event )
 {
   int swallow;
 
-  if( ui_widget_level >= 0 ) {
-    ui_widget_keyhandler( event->native_key );
-    return 0;
-  }
-
   /* Escape => ask UI to end mouse grab, return if grab ended */
   if( event->native_key == INPUT_KEY_Escape && ui_mouse_grabbed ) {
     ui_mouse_grabbed = ui_mouse_release( 0 );

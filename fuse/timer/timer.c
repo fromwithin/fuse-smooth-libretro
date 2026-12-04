@@ -25,7 +25,6 @@
 
 #include "event.h"
 #include "infrastructure/startup_manager.h"
-#include "movie.h"
 #include "phantom_typist.h"
 #include "settings.h"
 #include "sound.h"

@@ -326,7 +326,7 @@ floating_bus_test( void )
     RAM[ memory_current_screen ][ offset ] = offset % 0x100;
 
   for( tstates = 0; tstates < ULA_CONTENTION_SIZE; tstates++ )
-    checksum += machine_current->unattached_port() * ( tstates + 1 );
+    checksum += machine_current->unattached_port( 0x00ff ) * ( tstates + 1 );
 
   if( settings_current.late_timings ) {
     switch( machine_current->machine ) {
@@ -1709,113 +1709,113 @@ static int
 mempool_test( void )
 {
   int pool1, pool2;
-  int initial_pools = mempool_get_pools();
+  int initial_pools = fuse_mempool_get_pools();
 
-  pool1 = mempool_register_pool();
+  pool1 = fuse_mempool_register_pool();
 
-  TEST_ASSERT( mempool_get_pools() == initial_pools + 1 );
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pools() == initial_pools + 1 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
 
-  mempool_malloc( pool1, 23 );
+  fuse_mempool_malloc( pool1, 23 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 1 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 1 );
 
-  mempool_malloc_n( pool1, 42, 4 );
+  fuse_mempool_malloc_n( pool1, 42, 4 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 2 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 2 );
 
-  mempool_new( pool1, libspectrum_word, 5 );
+  fuse_mempool_new( pool1, libspectrum_word, 5 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 3 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 3 );
 
-  mempool_free( pool1 );
+  fuse_mempool_free( pool1 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
 
-  pool2 = mempool_register_pool();
+  pool2 = fuse_mempool_register_pool();
 
-  TEST_ASSERT( mempool_get_pools() == initial_pools + 2 );
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pools() == initial_pools + 2 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
 
-  mempool_malloc( pool1, 23 );
+  fuse_mempool_malloc( pool1, 23 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
 
-  mempool_malloc_n( pool1, 6, 7 );
+  fuse_mempool_malloc_n( pool1, 6, 7 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
 
-  mempool_new( pool1, libspectrum_byte, 5 );
+  fuse_mempool_new( pool1, libspectrum_byte, 5 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
 
-  mempool_malloc( pool2, 42 );
+  fuse_mempool_malloc( pool2, 42 );
   
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 1 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 1 );
 
-  mempool_free( pool2 );
+  fuse_mempool_free( pool2 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 3 );
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 3 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
   
-  mempool_free( pool1 );
+  fuse_mempool_free( pool1 );
 
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
-  TEST_ASSERT( mempool_get_pool_size( pool2 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool2 ) == 0 );
 
-  /* Test mempool_strdup: verify string content and pool tracking */
+  /* Test fuse_mempool_strdup: verify string content and pool tracking */
   {
     const char *test_string = "hello fuse";
-    char *result = mempool_strdup( pool1, test_string );
+    char *result = fuse_mempool_strdup( pool1, test_string );
 
     TEST_ASSERT( result != NULL );
     TEST_ASSERT( strcmp( result, test_string ) == 0 );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 1 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 1 );
 
-    mempool_free( pool1 );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+    fuse_mempool_free( pool1 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
   }
 
-  /* Test mempool_strdup with an empty string */
+  /* Test fuse_mempool_strdup with an empty string */
   {
-    char *result = mempool_strdup( pool1, "" );
+    char *result = fuse_mempool_strdup( pool1, "" );
 
     TEST_ASSERT( result != NULL );
     TEST_ASSERT( strcmp( result, "" ) == 0 );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 1 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 1 );
 
-    mempool_free( pool1 );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+    fuse_mempool_free( pool1 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
   }
 
-  /* Test mempool_strdup with NULL returns NULL safely */
-  TEST_ASSERT( mempool_strdup( pool1, NULL ) == NULL );
-  TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+  /* Test fuse_mempool_strdup with NULL returns NULL safely */
+  TEST_ASSERT( fuse_mempool_strdup( pool1, NULL ) == NULL );
+  TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
 
   /* Test that out-of-range pool IDs return NULL */
-  TEST_ASSERT( mempool_malloc( mempool_get_pools(), 23 ) == NULL );
-  TEST_ASSERT( mempool_malloc( -2, 23 ) == NULL );
+  TEST_ASSERT( fuse_mempool_malloc( fuse_mempool_get_pools(), 23 ) == NULL );
+  TEST_ASSERT( fuse_mempool_malloc( -2, 23 ) == NULL );
 
-  /* Test MEMPOOL_UNTRACKED: allocations succeed but bypass pool tracking */
+  /* Test FUSE_MEMPOOL_UNTRACKED: allocations succeed but bypass pool tracking */
   {
-    void *p = mempool_malloc( MEMPOOL_UNTRACKED, 16 );
+    void *p = fuse_mempool_malloc( FUSE_MEMPOOL_UNTRACKED, 16 );
     TEST_ASSERT( p != NULL );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
     libspectrum_free( p );
   }
 
   {
-    void *p = mempool_malloc_n( MEMPOOL_UNTRACKED, 4, 8 );
+    void *p = fuse_mempool_malloc_n( FUSE_MEMPOOL_UNTRACKED, 4, 8 );
     TEST_ASSERT( p != NULL );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
     libspectrum_free( p );
   }
 
   {
-    char *s = mempool_strdup( MEMPOOL_UNTRACKED, "untracked" );
+    char *s = fuse_mempool_strdup( FUSE_MEMPOOL_UNTRACKED, "untracked" );
     TEST_ASSERT( s != NULL );
     TEST_ASSERT( strcmp( s, "untracked" ) == 0 );
-    TEST_ASSERT( mempool_get_pool_size( pool1 ) == 0 );
+    TEST_ASSERT( fuse_mempool_get_pool_size( pool1 ) == 0 );
     libspectrum_free( s );
   }
 

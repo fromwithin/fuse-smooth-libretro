@@ -1,4 +1,3 @@
-SETUP_CHECK( profile, profile_active )
 SETUP_CHECK( rzx, rzx_playback )
 #ifdef ENABLE_AUTOMATION
 SETUP_CHECK( automation, automation_active() && automation_pc_check_active() )

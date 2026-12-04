@@ -89,49 +89,57 @@ SOURCES_C += $(CORE_DIR)/fuse/peripherals/ide/zxmmc.c
 #SOURCES_C += $(CORE_DIR)/fuse/peripherals/nic/w5100.c
 #SOURCES_C += $(CORE_DIR)/fuse/peripherals/nic/w5100_socket.c
 
-SOURCES_C += $(CORE_DIR)/fuse/peripherals/ay.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/dck.c
-SOURCES_C += $(CORE_DIR)/fuse/peripherals/fuller.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/if1.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/if2.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/joystick.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/kempmouse.c
-SOURCES_C += $(CORE_DIR)/fuse/peripherals/melodik.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/printer.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/scld.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/speccyboot.c
-SOURCES_C += $(CORE_DIR)/fuse/peripherals/specdrum.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/spectranet.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/ula.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/multiface.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/ttx2000s.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/usource.c
-SOURCES_C += $(CORE_DIR)/fuse/peripherals/covox.c
+
+SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/ay.c
+SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/covox.c
+SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/fuller.c
+SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/melodik.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/sp0256.c
+SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/specdrum.c
 SOURCES_C += $(CORE_DIR)/fuse/peripherals/sound/uspeech.c
 
 SOURCES_C += $(CORE_DIR)/fuse/pokefinder/pokefinder.c
 SOURCES_C += $(CORE_DIR)/fuse/pokefinder/pokemem.c
 
+SOURCES_C += $(CORE_DIR)/fuse/sound/ay_engine.c
 SOURCES_C += $(CORE_DIR)/fuse/sound/blipbuffer.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/dc_filter.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/output_mixer.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/source_synths.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/speaker_filter.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/tv_filter.c
+SOURCES_C += $(CORE_DIR)/fuse/sound/ula_filter.c
 
 SOURCES_C += $(CORE_DIR)/fuse/timer/timer.c
 SOURCES_C += $(CORE_DIR)/fuse/timer/native.c
-
-
-
-SOURCES_C += $(CORE_DIR)/fuse/unittests/unittests.c
 
 SOURCES_C += $(CORE_DIR)/fuse/z80/z80.c
 SOURCES_C += $(CORE_DIR)/fuse/z80/z80_ops.c
 SOURCES_C += $(CORE_DIR)/fuse/z80/z80_debugger_variables.c
 
 SOURCES_C += $(CORE_DIR)/fuse/display.c
+SOURCES_C += $(CORE_DIR)/fuse/display_border.c
+SOURCES_C += $(CORE_DIR)/fuse/display_dirty.c
+SOURCES_C += $(CORE_DIR)/fuse/display_render.c
 SOURCES_C += $(CORE_DIR)/fuse/event.c
 SOURCES_C += $(CORE_DIR)/src/fuse/fuse.c
 SOURCES_C += $(CORE_DIR)/fuse/input.c
 SOURCES_C += $(CORE_DIR)/fuse/keyboard.c
 SOURCES_C += $(CORE_DIR)/fuse/loader.c
+SOURCES_C += $(CORE_DIR)/fuse/loader_detector.c
 SOURCES_C += $(CORE_DIR)/fuse/machine.c
 SOURCES_C += $(CORE_DIR)/fuse/memory_pages.c
 SOURCES_C += $(CORE_DIR)/fuse/mempool.c
@@ -140,6 +148,7 @@ SOURCES_C += $(CORE_DIR)/fuse/periph.c
 SOURCES_C += $(CORE_DIR)/fuse/psg.c
 SOURCES_C += $(CORE_DIR)/fuse/rectangle.c
 SOURCES_C += $(CORE_DIR)/fuse/rzx.c
+SOURCES_C += $(CORE_DIR)/fuse/rzx_recording.c
 SOURCES_C += $(CORE_DIR)/src/fuse/settings.c
 SOURCES_C += $(CORE_DIR)/src/fuse/options_enumerate.c
 SOURCES_C += $(CORE_DIR)/fuse/slt.c
@@ -147,9 +156,13 @@ SOURCES_C += $(CORE_DIR)/src/fuse/snapshot.c
 SOURCES_C += $(CORE_DIR)/fuse/sound.c
 SOURCES_C += $(CORE_DIR)/fuse/spectrum.c
 SOURCES_C += $(CORE_DIR)/fuse/tape.c
+SOURCES_C += $(CORE_DIR)/fuse/tape_block.c
+SOURCES_C += $(CORE_DIR)/fuse/tape_record.c
+SOURCES_C += $(CORE_DIR)/fuse/tape_traps.c
 SOURCES_C += $(CORE_DIR)/src/fuse/ui.c
 SOURCES_C += $(CORE_DIR)/fuse/uidisplay.c
 SOURCES_C += $(CORE_DIR)/src/fuse/utils.c
+SOURCES_C += $(CORE_DIR)/fuse/utils_string.c
 SOURCES_C += $(CORE_DIR)/fuse/phantom_typist.c
 SOURCES_C += $(CORE_DIR)/fuse/uimedia.c
 SOURCES_C += $(CORE_DIR)/fuse/svg.c

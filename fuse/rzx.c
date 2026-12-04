@@ -41,7 +41,6 @@
 #include "fuse.h"
 #include "infrastructure/startup_manager.h"
 #include "machine.h"
-#include "movie.h"
 #include "peripherals/ula.h"
 #include "rzx.h"
 #include "rzx_internal.h"
@@ -182,8 +181,13 @@ int rzx_start_playback( const char *filename, int check_snapshot )
 
   rzx = libspectrum_rzx_alloc();
 
+  /* The failures below used to return without releasing the rzx allocated
+     just above, unlike the start_playback() path further down. */
   error = utils_read_file( filename, &file );
-  if( error ) return error;
+  if( error ) {
+    libspectrum_rzx_free( rzx ); rzx = NULL;
+    return error;
+  }
 
   libspec_error = libspectrum_rzx_read( rzx, file.buffer, file.length );
   if( libspec_error != LIBSPECTRUM_ERROR_NONE ) {
@@ -191,6 +195,7 @@ int rzx_start_playback( const char *filename, int check_snapshot )
     automation_rzx_parse_error();
 #endif
     utils_close_file( &file );
+    libspectrum_rzx_free( rzx ); rzx = NULL;
     return libspec_error;
   }
 
@@ -208,6 +213,7 @@ int rzx_start_playback( const char *filename, int check_snapshot )
 #ifdef ENABLE_AUTOMATION
       automation_rzx_snapshot_error();
 #endif
+      libspectrum_rzx_free( rzx ); rzx = NULL;
       return error;
     }
   }
@@ -244,6 +250,9 @@ rzx_start_playback_from_buffer_with_snapshot_check(
 #ifdef ENABLE_AUTOMATION
     automation_rzx_parse_error();
 #endif
+    /* Every other failure path below releases this; a recording that would
+       not parse at all was the one case that leaked it. */
+    libspectrum_rzx_free( rzx ); rzx = NULL;
     return error;
   }
 
@@ -442,7 +451,6 @@ int rzx_stop_playback( int add_interrupt )
   rzx_spin_input_carry_warned = 0;
   rzx_spectaculator_selectable_cpu = 0;
   rzx_spectaculator_plusd_compat = 0;
-  if( settings_current.movie_stop_after_rzx ) movie_stop();
 
   ui_menu_activate( UI_MENU_ITEM_RECORDING, 0 );
   ui_menu_activate( UI_MENU_ITEM_RECORDING_ROLLBACK, 0 );

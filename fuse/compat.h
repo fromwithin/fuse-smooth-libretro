@@ -27,7 +27,11 @@
 #define FUSE_COMPAT_H
 
 #include <stdio.h>
+
+#ifndef VITA
 #include <dirent.h>
+#endif
+
 #include <stdlib.h>
 #include <sys/types.h>
 
@@ -130,7 +134,14 @@ int compat_is_absolute_path( const char *path );
 int compat_get_next_path( path_context *ctx );
 
 typedef FILE* compat_fd;
+
+#if defined( GEKKO )
+typedef DIR_ITER* compat_dir;
+#elif defined( VITA )
+typedef void* compat_dir;
+#else
 typedef DIR* compat_dir;
+#endif
 
 extern const compat_fd COMPAT_FILE_OPEN_FAILED;
 
@@ -188,6 +199,8 @@ int compat_get_tap( const char *interface_name );
 
 /* Socket handling */
 
+#ifdef HAVE_SOCKET
+
 #ifdef WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -232,5 +245,7 @@ void compat_socket_selfpipe_free( compat_socket_selfpipe_t *self );
 compat_socket_t compat_socket_selfpipe_get_read_fd( compat_socket_selfpipe_t *self );
 void compat_socket_selfpipe_wake( compat_socket_selfpipe_t *self );
 void compat_socket_selfpipe_discard_data( compat_socket_selfpipe_t *self );
+
+#endif				/* #ifdef HAVE_SOCKET */
 
 #endif				/* #ifndef FUSE_COMPAT_H */

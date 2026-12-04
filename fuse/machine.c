@@ -38,7 +38,6 @@
 #include "machines/tc2068.h"
 #include "memory_pages.h"
 #include "module.h"
-#include "movie.h"
 #include "peripherals/ula.h"
 #include "peripherals/dck.h"
 #include "pokefinder/pokemem.h"
@@ -159,7 +158,6 @@ machine_select_from_snapshot( libspectrum_machine type, libspectrum_snap *snap )
 
   /* We don't want to have to deal with screen size changes in the movie code
      and recording movies where we change machines seems pretty obscure */
-  movie_stop();
 
   for( i=0; i < machine_count; i++ ) {
     if( machine_types[i]->machine == type ) {
@@ -625,6 +623,13 @@ machine_end( void )
   }
 
   libspectrum_free( machine_types );
+
+  /* A second machine_init_machines() would otherwise reallocate the freed
+     array and index it with a count that never went back to zero. */
+  machine_types = NULL;
+  machine_count = 0;
+  machine_current = NULL;
+  machine_location = 0;
 }
 
 void

@@ -29,7 +29,6 @@
 
 #include "fuse.h"
 #include "machine.h"
-#include "movie.h"
 #include "rzx.h"
 #include "rzx_internal.h"
 #include "settings.h"
@@ -140,7 +139,6 @@ int rzx_stop_recording( void )
   /* Stop recording data */
   rzx_recording = 0;
   autosave_pending = 0;
-  if( settings_current.movie_stop_after_rzx ) movie_stop();
 
   /* Embed final snapshot */
   if( !rzx_competition_mode ) rzx_add_snap( rzx, 0 );

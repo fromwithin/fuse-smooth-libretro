@@ -92,6 +92,16 @@ snapshot_copy_from( libspectrum_snap *snap )
   periph_disable_optional();
   module_snapshot_enabled( snap );
 
+  /* Which optional peripherals are plugged in is frontend configuration
+     here, not emulated machine state, so the core options outrank whatever
+     module_snapshot_enabled() just read out of the file. Do it now rather
+     than after the load: machine_reset() below builds the peripheral table
+     from settings_current, and module_snapshot_from() restores the
+     registers and RAM afterwards. Correcting it later instead would mean
+     a second reset, which for a peripheral declaring hard_reset throws
+     away the snapshot that was just loaded. */
+  libretro_snapshot_periph_override();
+
   machine = libspectrum_snap_machine( snap );
 
   settings_current.late_timings = libspectrum_snap_late_timings( snap );
@@ -121,6 +131,59 @@ snapshot_copy_from( libspectrum_snap *snap )
      initialising from the snapshot */
   machine_current->memory_map();
 
+  return 0;
+}
+
+/* Bytes allocated in snapshot_buffer. Kept apart from snapshot_size, which
+   is the length of the snapshot currently held in it: an SZX shrinks as
+   well as grows, and conflating the two made snapshot_size a high water
+   mark that retro_serialize() then copied in full, appending stale bytes
+   from a previous larger snapshot to every state written after a shrink. */
+static size_t snapshot_capacity = 0;
+
+int snapshot_update(void)
+{
+
+  libspectrum_id_t type;
+  libspectrum_snap *snap;
+  unsigned char *buffer;
+  size_t length;
+  int flags;
+  int error;
+
+  type = LIBSPECTRUM_ID_SNAPSHOT_SZX;
+  snap = libspectrum_snap_alloc();
+  error = snapshot_copy_to(snap);
+  if (error) { libspectrum_snap_free(snap); return error; }
+  flags = 0;
+  length = 0;
+  buffer = NULL;
+  error = libspectrum_snap_write( &buffer, &length, &flags, snap, type, fuse_creator, 0 );
+  if (error) { libspectrum_snap_free(snap); return error; }
+
+  error = libspectrum_snap_free(snap);
+  if (error) return 1;
+
+  if (snapshot_capacity < length || !snapshot_buffer) {
+      void* new_buffer;
+      new_buffer = realloc(snapshot_buffer, length);
+
+      if (!new_buffer)
+      {
+         free(snapshot_buffer);
+         snapshot_buffer = NULL;
+         snapshot_size = 0;
+         snapshot_capacity = 0;
+         libspectrum_free(buffer);
+         return 1;
+      }
+      snapshot_buffer = new_buffer;
+      snapshot_capacity = length;
+   }
+
+  snapshot_size = length;
+  memcpy(snapshot_buffer, buffer, length);
+  libspectrum_free(buffer);
   return 0;
 }
 

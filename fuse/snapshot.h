@@ -34,6 +34,8 @@ int snapshot_read_buffer( const unsigned char *buffer, size_t length,
 
 int snapshot_copy_from( libspectrum_snap *snap );
 
+int snapshot_update( void );
+void libretro_snapshot_periph_override( void );
 int snapshot_write( const char *filename );
 int snapshot_copy_to( libspectrum_snap *snap );
 

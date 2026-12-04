@@ -20,13 +20,13 @@
 /* #undef DIRECTSOUND_VERSION */
 
 /* Define copyright of Fuse */
-#define FUSE_COPYRIGHT "(c) 1999-2021 Philip Kendall and others"
+#define FUSE_COPYRIGHT "(c) 1999-2026 Philip Kendall and others"
 
 /* Defined if the Fuse icon is installed */
 /* #undef FUSE_ICON_AVAILABLE */
 
 /* Define version information for win32 executables */
-#define FUSE_RC_VERSION 1,6,0,0
+#define FUSE_RC_VERSION 1,10,1,0
 
 /* Define to 1 if you have the `dirname' function. */
 /* #undef HAVE_DIRNAME */
@@ -82,6 +82,9 @@
 /* Define to 1 if you have the <stdint.h> header file. */
 #define HAVE_STDINT_H 1
 
+/* Define to 1 if you have the <stdio.h> header file. */
+#define HAVE_STDIO_H 1
+
 /* Define to 1 if you have the <stdlib.h> header file. */
 #define HAVE_STDLIB_H 1
 
@@ -134,7 +137,7 @@
 #define PACKAGE_NAME "Fuse"
 
 /* Define to the full name and version of this package. */
-#define PACKAGE_STRING "fuse 1.6.0"
+#define PACKAGE_STRING "fuse 1.10.1"
 
 /* Define to the one symbol short name of this package. */
 #define PACKAGE_TARNAME "fuse"
@@ -143,7 +146,7 @@
 #define PACKAGE_URL "http://fuse-emulator.sourceforge.net/"
 
 /* Define to the version of this package. */
-#define PACKAGE_VERSION "1.6.0"
+#define PACKAGE_VERSION "1.10.1"
 
 /* Define to necessary symbol if this constant uses a non-standard name on
    your system. */
@@ -192,7 +195,14 @@
 /* #undef USE_LIBPNG */
 
 /* Version number of package */
-#define VERSION "1.6.0"
+#define VERSION "1.10.1"
+
+/* fuse-libretro: produce each frame's audio in one batch at the end of the
+   frame. Fuse 1.10.1 otherwise cuts audio into sub-frame batches for its
+   low-latency desktop backends; libretro takes exactly one batch per
+   retro_run(), and sound_lowlevel_frame() is where the core marks the frame
+   complete. With an interval of 0 sound.c never schedules a sub-frame cut. */
+#define FUSE_SOUND_TEST_INTERVAL 0
 
 /* Exclude rarely used stuff from Windows headers <windows.h> */
 /* #undef WIN32_LEAN_AND_MEAN */

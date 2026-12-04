@@ -41,12 +41,15 @@ static struct border_change_t border_change_end_sentinel =
 
 static int border_changes_last;
 static struct border_change_t *border_changes;
+/* Capacity of the border_changes array. File scope, not a static local of
+   alloc_change(), because display_border_init() has to be able to reset it:
+   it frees the array and zeroes the count on every init, and a capacity that
+   survived from a previous one would leave the two disagreeing. */
+static int border_changes_size;
 
 static struct border_change_t *
 alloc_change( void )
 {
-  static int border_changes_size;
-
   if( border_changes_size == border_changes_last ) {
     border_changes_size += 10;
     border_changes = libspectrum_renew( struct border_change_t,
@@ -75,6 +78,7 @@ display_border_init( void )
   border_changes_last = 0;
   if( border_changes ) libspectrum_free( border_changes );
   border_changes = NULL;
+  border_changes_size = 0;
 
   error = add_border_sentinel();
   if( error ) return error;

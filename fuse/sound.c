@@ -36,7 +36,6 @@
 #include "rzx.h"
 #include "infrastructure/startup_manager.h"
 #include "machine.h"
-#include "movie.h"
 #include "options.h"
 #include "settings.h"
 #include "sound.h"
@@ -195,7 +194,6 @@ sound_init( const char *device )
   sound_enabled = sound_enabled_ever = 1;
   sound_tv_route = -1;
   sound_update_source_routes();
-  movie_init_sound( settings_current.sound_freq, sound_stereo_ay );
 }
 
 void
@@ -405,7 +403,7 @@ static int
 sound_can_produce_subframe( void )
 {
   return audio_cut_interval && sound_enabled && !audio_frame_suspended &&
-         !rzx_playback && !movie_recording &&
+         !rzx_playback &&
          debugger_mode == DEBUGGER_MODE_INACTIVE;
 }
 
@@ -485,7 +483,6 @@ sound_frame( void )
   }
 
   output_mixer_end_frame();
-  if( movie_recording ) movie_add_sound( frame_samples, frame_sample_count );
   ay_engine_end_frame();
   sp0256_end_frame();
   audio_position = 0;

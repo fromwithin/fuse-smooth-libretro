@@ -188,6 +188,16 @@ copy_critical_region_line( int y, int x, int end )
      display line). */
   if( end <= x ) return;
 
+  /* Clamp to the 32-column screen area before building the mask below.
+     end is the beam column, which spans the whole scanline (up to ~57
+     columns including border and retrace), so x + ( 32 - end ) goes
+     negative when end > 32. x86 shifts modulo 32, leaving the mask
+     unchanged - the whole line gets copied and its dirty bits cleared -
+     while AArch32 produces 0 and copies nothing, so the same emulated
+     state rendered differently depending on the host. */
+  if( end > DISPLAY_WIDTH_COLS )
+    end = DISPLAY_WIDTH_COLS;
+
   if( x < DISPLAY_WIDTH_COLS ) {
 
     /* Build a mask for the bits we're interested in */
@@ -267,7 +277,11 @@ copy_critical_region( int beam_x, int beam_y )
 void
 display_get_beam_position( int *x, int *y )
 {
-  if( tstates < machine_current->line_times[ 0 ] ) {
+  /* line_times[ 0 ] can be "negative" (wrapped) on 60Hz machines, where
+     DISPLAY_BORDER_HEIGHT lines of top border start before the frame
+     interrupt; compare as signed, like spectrum.c does */
+  if( (libspectrum_signed_dword)tstates <
+      (libspectrum_signed_dword)machine_current->line_times[ 0 ] ) {
     *x = *y = -1;
     return;
   }

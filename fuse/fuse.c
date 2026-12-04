@@ -67,7 +67,6 @@
 #include "machines/machines_periph.h"
 #include "memory_pages.h"
 #include "module.h"
-#include "movie.h"
 #include "mempool.h"
 #include "peripherals/dck.h"
 #include "peripherals/sound/ay.h"
@@ -97,10 +96,8 @@
 #include "peripherals/usource.h"
 #include "phantom_typist.h"
 #include "pokefinder/pokemem.h"
-#include "profile.h"
 #include "psg.h"
 #include "rzx.h"
-#include "screenshot.h"
 #include "settings.h"
 #include "slt.h"
 #include "snapshot.h"
@@ -108,7 +105,6 @@
 #include "spectrum.h"
 #include "tape.h"
 #include "timer/timer.h"
-#include "ui/scaler/scaler.h"
 #include "ui/ui.h"
 #include "ui/uimedia.h"
 #ifdef UI_NULL
@@ -347,17 +343,15 @@ run_startup_manager( int *argc, char ***argv )
   machines_periph_register_startup();
   melodik_register_startup();
   memory_register_startup();
-  mempool_register_startup();
+  fuse_mempool_register_startup();
   multiface_register_startup();
   opus_register_startup();
   phantom_typist_register_startup();
   plusd_register_startup();
   printer_register_startup();
-  profile_register_startup();
   psg_register_startup();
   rzx_register_startup();
   scld_register_startup();
-  screenshot_register_startup();
   settings_register_startup();
   setuid_register_startup();
   simpleide_register_startup();
@@ -384,7 +378,6 @@ run_startup_manager( int *argc, char ***argv )
 static int fuse_init(int argc, char **argv)
 {
   int error, first_arg;
-  char *start_scaler;
   start_files_t start_files;
 
   /* Seed the bad but widely-available random number
@@ -424,16 +417,14 @@ static int fuse_init(int argc, char **argv)
     return 0;
   }
 
-  start_scaler = utils_safe_strdup( settings_current.start_scaler_mode );
-
   fuse_show_copyright();
 
+  /* machine_select_id() is a path users reach: selecting a model whose ROMs
+     are not installed fails there, and a libretro core retries on the next
+     content load rather than exiting. */
   if( run_startup_manager( &argc, &argv ) ) return 1;
 
   error = machine_select_id( settings_current.start_machine );
-  if( error ) return error;
-
-  error = scaler_select_id( start_scaler ); libspectrum_free( start_scaler );
   if( error ) return error;
 
   if( setup_start_files( &start_files ) ) return 1;
@@ -451,7 +442,6 @@ static int fuse_init(int argc, char **argv)
   if( ui_mouse_present ) ui_mouse_grabbed = ui_mouse_grab( 1 );
 
   fuse_emulation_paused = 0;
-  movie_init();
 
 #ifdef FUSE_TEST_BUILD
   /* Show warning in case of test build */
@@ -462,6 +452,40 @@ static int fuse_init(int argc, char **argv)
 #endif
 
   return 0;
+}
+
+/* Parse up to count dot-separated decimal components. Replaces an
+   sscanf( VERSION, "%u.%u.%u.%u" ): the scanf family pulls the whole
+   formatted-input machinery into statically linked builds, which is most of
+   the libretro targets, and it is locale-sensitive where this is not. */
+static size_t
+parse_dotted_version( const char *string, unsigned int *parts, size_t count )
+{
+  size_t found = 0;
+  const char *ptr = string;
+
+  if( !string || !parts ) return 0;
+
+  while( found < count ) {
+
+    unsigned int value = 0;
+    int digits = 0;
+
+    while( *ptr >= '0' && *ptr <= '9' ) {
+      /* The caller clamps to 0xff anyway; just do not wrap getting there */
+      if( value < 100000 ) value = value * 10 + ( *ptr - '0' );
+      ptr++; digits++;
+    }
+
+    if( !digits ) break;
+
+    parts[ found++ ] = value;
+
+    if( *ptr != '.' ) break;
+    ptr++;
+  }
+
+  return found;
 }
 
 static int
@@ -476,8 +500,7 @@ creator_init( void *context )
 
   const char *gcrypt_version;
 
-  sscanf( VERSION, "%u.%u.%u.%u",
-	  &version[0], &version[1], &version[2], &version[3] );
+  parse_dotted_version( VERSION, version, 4 );
 
   for( i=0; i<4; i++ ) if( version[i] > 0xff ) version[i] = 0xff;
 
@@ -1068,7 +1091,6 @@ do_start_files( start_files_t *start_files )
 /* Tidy-up function called at end of emulation */
 static int fuse_end(void)
 {
-  movie_stop();		/* stop movie recording */
 
   startup_manager_run_end();
 

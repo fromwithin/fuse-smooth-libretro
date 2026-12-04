@@ -86,8 +86,21 @@
 #define YYDEBUG 1
 #define YYERROR_VERBOSE
 
+/* The parser's state and value stacks are automatic arrays of YYINITDEPTH
+   entries, so this constant is the size of yyparse()'s frame: 4032 bytes
+   at the bison default of 200. debugger_check() calls into here from
+   readbyte()/writebyte() and so from the z80 instruction loop, which puts
+   that frame on the emulation stack on frontends whose core thread has
+   little to spare. Measured depth over the debugger's command set is 8,
+   and rises by one per level of parenthesis nesting in a condition
+   expression; 64 leaves room for 58 levels before the parser has to grow.
+   Growing is not an error and not an alloca: YYSTACK_USE_ALLOCA is unset
+   in the generated parser, so the stacks move to malloc() and back on
+   YYMAXDEPTH terms, verified here to 512 levels. */
+#define YYINITDEPTH 64
 
-#line 91 "debugger/commandy.c"
+
+#line 104 "debugger/commandy.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -214,7 +227,7 @@ extern int yydebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 46 "debugger/commandy.y"
+#line 59 "debugger/commandy.y"
 
 
   int token;
@@ -230,7 +243,7 @@ union YYSTYPE
   debugger_expression* exp;
 
 
-#line 234 "debugger/commandy.c"
+#line 247 "debugger/commandy.c"
 
 };
 typedef union YYSTYPE YYSTYPE;
@@ -706,14 +719,14 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   146,   146,   147,   148,   149,   152,   153,   157,   162,
-     166,   170,   174,   175,   176,   179,   180,   181,   182,   183,
-     184,   185,   188,   189,   190,   191,   192,   193,   194,   197,
-     198,   201,   202,   203,   206,   207,   210,   211,   223,   224,
-     227,   228,   231,   232,   235,   236,   239,   242,   245,   248,
-     251,   252,   256,   257,   261,   265,   269,   273,   277,   281,
-     285,   291,   297,   301,   305,   309,   313,   317,   323,   331,
-     332,   337
+       0,   159,   159,   160,   161,   162,   165,   166,   170,   175,
+     179,   183,   187,   188,   189,   192,   193,   194,   195,   196,
+     197,   198,   201,   202,   203,   204,   205,   206,   207,   210,
+     211,   214,   215,   216,   219,   220,   223,   224,   236,   237,
+     240,   241,   244,   245,   248,   249,   252,   255,   258,   261,
+     264,   265,   269,   270,   274,   278,   282,   286,   290,   294,
+     298,   304,   310,   314,   318,   322,   326,   330,   336,   344,
+     345,   350
 };
 #endif
 
@@ -1397,213 +1410,213 @@ yyreduce:
   switch (yyn)
     {
   case 6: /* command: BASE number  */
-#line 152 "debugger/commandy.y"
+#line 165 "debugger/commandy.y"
                        { debugger_output_base = (yyvsp[0].integer); }
-#line 1403 "debugger/commandy.c"
+#line 1416 "debugger/commandy.c"
     break;
 
   case 7: /* command: breakpointlife breakpointtype breakpointlocation optionalcondition  */
-#line 153 "debugger/commandy.y"
+#line 166 "debugger/commandy.y"
                                                                               {
              debugger_breakpoint_add_address( (yyvsp[-2].bptype), (yyvsp[-1].location).source, (yyvsp[-1].location).page, (yyvsp[-1].location).offset,
                                               0, (yyvsp[-3].bplife), (yyvsp[0].exp) );
 	   }
-#line 1412 "debugger/commandy.c"
+#line 1425 "debugger/commandy.c"
     break;
 
   case 8: /* command: breakpointlife PORT portbreakpointtype breakpointport optionalcondition  */
-#line 157 "debugger/commandy.y"
+#line 170 "debugger/commandy.y"
                                                                                    {
 	     int mask = (yyvsp[-1].port).mask;
 	     if( mask == 0 ) mask = ( (yyvsp[-1].port).value < 0x100 ? 0x00ff : 0xffff );
 	     debugger_breakpoint_add_port( (yyvsp[-2].bptype), (yyvsp[-1].port).value, mask, 0, (yyvsp[-4].bplife), (yyvsp[0].exp) );
            }
-#line 1422 "debugger/commandy.c"
+#line 1435 "debugger/commandy.c"
     break;
 
   case 9: /* command: breakpointlife TIME number optionalcondition  */
-#line 162 "debugger/commandy.y"
+#line 175 "debugger/commandy.y"
                                                         {
 	     debugger_breakpoint_add_time( DEBUGGER_BREAKPOINT_TYPE_TIME,
 					   (yyvsp[-1].integer), 0, (yyvsp[-3].bplife), (yyvsp[0].exp) );
 	   }
-#line 1431 "debugger/commandy.c"
+#line 1444 "debugger/commandy.c"
     break;
 
   case 10: /* command: breakpointlife EVENT STRING ':' STRING optionalcondition  */
-#line 166 "debugger/commandy.y"
+#line 179 "debugger/commandy.y"
                                                                     {
 	     debugger_breakpoint_add_event( DEBUGGER_BREAKPOINT_TYPE_EVENT,
 					    (yyvsp[-3].string), (yyvsp[-1].string), 0, (yyvsp[-5].bplife), (yyvsp[0].exp) );
 	   }
-#line 1440 "debugger/commandy.c"
+#line 1453 "debugger/commandy.c"
     break;
 
   case 11: /* command: breakpointlife EVENT STRING ':' '*' optionalcondition  */
-#line 170 "debugger/commandy.y"
+#line 183 "debugger/commandy.y"
                                                                  {
 	     debugger_breakpoint_add_event( DEBUGGER_BREAKPOINT_TYPE_EVENT,
 					    (yyvsp[-3].string), "*", 0, (yyvsp[-5].bplife), (yyvsp[0].exp) );
 	   }
-#line 1449 "debugger/commandy.c"
+#line 1462 "debugger/commandy.c"
     break;
 
   case 12: /* command: CLEAR numberorpc  */
-#line 174 "debugger/commandy.y"
+#line 187 "debugger/commandy.y"
                             { debugger_breakpoint_clear( (yyvsp[0].integer) ); }
-#line 1455 "debugger/commandy.c"
+#line 1468 "debugger/commandy.c"
     break;
 
   case 13: /* command: COMMANDS number '\n' debuggercommands DEBUGGER_END  */
-#line 175 "debugger/commandy.y"
+#line 188 "debugger/commandy.y"
                                                               { debugger_breakpoint_set_commands( (yyvsp[-3].integer), (yyvsp[-1].string) ); }
-#line 1461 "debugger/commandy.c"
+#line 1474 "debugger/commandy.c"
     break;
 
   case 14: /* command: CONDITION NUMBER expressionornull  */
-#line 176 "debugger/commandy.y"
+#line 189 "debugger/commandy.y"
                                              {
 	     debugger_breakpoint_set_condition( (yyvsp[-1].integer), (yyvsp[0].exp) );
            }
-#line 1469 "debugger/commandy.c"
+#line 1482 "debugger/commandy.c"
     break;
 
   case 15: /* command: CONTINUE  */
-#line 179 "debugger/commandy.y"
+#line 192 "debugger/commandy.y"
                     { debugger_run(); }
-#line 1475 "debugger/commandy.c"
+#line 1488 "debugger/commandy.c"
     break;
 
   case 16: /* command: DEBUGGER_DELETE  */
-#line 180 "debugger/commandy.y"
+#line 193 "debugger/commandy.y"
                            { debugger_breakpoint_remove_all(); }
-#line 1481 "debugger/commandy.c"
+#line 1494 "debugger/commandy.c"
     break;
 
   case 17: /* command: DEBUGGER_DELETE number  */
-#line 181 "debugger/commandy.y"
+#line 194 "debugger/commandy.y"
                                   { debugger_breakpoint_remove( (yyvsp[0].integer) ); }
-#line 1487 "debugger/commandy.c"
+#line 1500 "debugger/commandy.c"
     break;
 
   case 18: /* command: DISASSEMBLE number  */
-#line 182 "debugger/commandy.y"
+#line 195 "debugger/commandy.y"
                               { ui_debugger_disassemble( (yyvsp[0].integer) ); }
-#line 1493 "debugger/commandy.c"
+#line 1506 "debugger/commandy.c"
     break;
 
   case 19: /* command: EXIT expressionornull  */
-#line 183 "debugger/commandy.y"
+#line 196 "debugger/commandy.y"
                                  { debugger_exit_emulator( (yyvsp[0].exp) ); }
-#line 1499 "debugger/commandy.c"
+#line 1512 "debugger/commandy.c"
     break;
 
   case 20: /* command: FINISH  */
-#line 184 "debugger/commandy.y"
+#line 197 "debugger/commandy.y"
                     { debugger_breakpoint_exit(); }
-#line 1505 "debugger/commandy.c"
+#line 1518 "debugger/commandy.c"
     break;
 
   case 21: /* command: DEBUGGER_IGNORE NUMBER number  */
-#line 185 "debugger/commandy.y"
+#line 198 "debugger/commandy.y"
                                          {
 	     debugger_breakpoint_ignore( (yyvsp[-1].integer), (yyvsp[0].integer) );
 	   }
-#line 1513 "debugger/commandy.c"
+#line 1526 "debugger/commandy.c"
     break;
 
   case 22: /* command: NEXT  */
-#line 188 "debugger/commandy.y"
+#line 201 "debugger/commandy.y"
                     { debugger_next(); }
-#line 1519 "debugger/commandy.c"
+#line 1532 "debugger/commandy.c"
     break;
 
   case 23: /* command: DEBUGGER_OUT number NUMBER  */
-#line 189 "debugger/commandy.y"
+#line 202 "debugger/commandy.y"
                                       { debugger_port_write( (yyvsp[-1].integer), (yyvsp[0].integer) ); }
-#line 1525 "debugger/commandy.c"
+#line 1538 "debugger/commandy.c"
     break;
 
   case 24: /* command: DEBUGGER_PRINT number  */
-#line 190 "debugger/commandy.y"
+#line 203 "debugger/commandy.y"
                                  { printf( "0x%x\n", (yyvsp[0].integer) ); }
-#line 1531 "debugger/commandy.c"
+#line 1544 "debugger/commandy.c"
     break;
 
   case 25: /* command: SET NUMBER number  */
-#line 191 "debugger/commandy.y"
+#line 204 "debugger/commandy.y"
                              { debugger_poke( (yyvsp[-1].integer), (yyvsp[0].integer) ); }
-#line 1537 "debugger/commandy.c"
+#line 1550 "debugger/commandy.c"
     break;
 
   case 26: /* command: SET VARIABLE number  */
-#line 192 "debugger/commandy.y"
+#line 205 "debugger/commandy.y"
                                { debugger_variable_set( (yyvsp[-1].string), (yyvsp[0].integer) ); }
-#line 1543 "debugger/commandy.c"
+#line 1556 "debugger/commandy.c"
     break;
 
   case 27: /* command: SET STRING ':' STRING number  */
-#line 193 "debugger/commandy.y"
+#line 206 "debugger/commandy.y"
                                         { debugger_system_variable_set( (yyvsp[-3].string), (yyvsp[-1].string), (yyvsp[0].integer) ); }
-#line 1549 "debugger/commandy.c"
+#line 1562 "debugger/commandy.c"
     break;
 
   case 28: /* command: STEP  */
-#line 194 "debugger/commandy.y"
+#line 207 "debugger/commandy.y"
                     { debugger_step(); }
-#line 1555 "debugger/commandy.c"
+#line 1568 "debugger/commandy.c"
     break;
 
   case 29: /* breakpointlife: BREAK  */
-#line 197 "debugger/commandy.y"
+#line 210 "debugger/commandy.y"
                          { (yyval.bplife) = DEBUGGER_BREAKPOINT_LIFE_PERMANENT; }
-#line 1561 "debugger/commandy.c"
+#line 1574 "debugger/commandy.c"
     break;
 
   case 30: /* breakpointlife: TBREAK  */
-#line 198 "debugger/commandy.y"
+#line 211 "debugger/commandy.y"
                          { (yyval.bplife) = DEBUGGER_BREAKPOINT_LIFE_ONESHOT; }
-#line 1567 "debugger/commandy.c"
+#line 1580 "debugger/commandy.c"
     break;
 
   case 31: /* breakpointtype: %empty  */
-#line 201 "debugger/commandy.y"
+#line 214 "debugger/commandy.y"
                               { (yyval.bptype) = DEBUGGER_BREAKPOINT_TYPE_EXECUTE; }
-#line 1573 "debugger/commandy.c"
+#line 1586 "debugger/commandy.c"
     break;
 
   case 32: /* breakpointtype: READ  */
-#line 202 "debugger/commandy.y"
+#line 215 "debugger/commandy.y"
                               { (yyval.bptype) = DEBUGGER_BREAKPOINT_TYPE_READ; }
-#line 1579 "debugger/commandy.c"
+#line 1592 "debugger/commandy.c"
     break;
 
   case 33: /* breakpointtype: WRITE  */
-#line 203 "debugger/commandy.y"
+#line 216 "debugger/commandy.y"
                               { (yyval.bptype) = DEBUGGER_BREAKPOINT_TYPE_WRITE; }
-#line 1585 "debugger/commandy.c"
+#line 1598 "debugger/commandy.c"
     break;
 
   case 34: /* breakpointport: number  */
-#line 206 "debugger/commandy.y"
+#line 219 "debugger/commandy.y"
                          { (yyval.port).mask = 0; (yyval.port).value = (yyvsp[0].integer); }
-#line 1591 "debugger/commandy.c"
+#line 1604 "debugger/commandy.c"
     break;
 
   case 35: /* breakpointport: number ':' number  */
-#line 207 "debugger/commandy.y"
+#line 220 "debugger/commandy.y"
                                     { (yyval.port).mask = (yyvsp[-2].integer); (yyval.port).value = (yyvsp[0].integer); }
-#line 1597 "debugger/commandy.c"
+#line 1610 "debugger/commandy.c"
     break;
 
   case 36: /* breakpointlocation: numberorpc  */
-#line 210 "debugger/commandy.y"
+#line 223 "debugger/commandy.y"
                                  { (yyval.location).source = memory_source_any; (yyval.location).offset = (yyvsp[0].integer); }
-#line 1603 "debugger/commandy.c"
+#line 1616 "debugger/commandy.c"
     break;
 
   case 37: /* breakpointlocation: STRING ':' number ':' number  */
-#line 211 "debugger/commandy.y"
+#line 224 "debugger/commandy.y"
                                                    {
                         (yyval.location).source = memory_source_find( (yyvsp[-4].string) );
                         if( (yyval.location).source == -1 ) {
@@ -1615,277 +1628,277 @@ yyreduce:
                         (yyval.location).page = (yyvsp[-2].integer);
                         (yyval.location).offset = (yyvsp[0].integer);
                       }
-#line 1619 "debugger/commandy.c"
+#line 1632 "debugger/commandy.c"
     break;
 
   case 38: /* portbreakpointtype: READ  */
-#line 223 "debugger/commandy.y"
+#line 236 "debugger/commandy.y"
                             { (yyval.bptype) = DEBUGGER_BREAKPOINT_TYPE_PORT_READ; }
-#line 1625 "debugger/commandy.c"
+#line 1638 "debugger/commandy.c"
     break;
 
   case 39: /* portbreakpointtype: WRITE  */
-#line 224 "debugger/commandy.y"
+#line 237 "debugger/commandy.y"
                             { (yyval.bptype) = DEBUGGER_BREAKPOINT_TYPE_PORT_WRITE; }
-#line 1631 "debugger/commandy.c"
+#line 1644 "debugger/commandy.c"
     break;
 
   case 40: /* optionalcondition: %empty  */
-#line 227 "debugger/commandy.y"
+#line 240 "debugger/commandy.y"
                                    { (yyval.exp) = NULL; }
-#line 1637 "debugger/commandy.c"
+#line 1650 "debugger/commandy.c"
     break;
 
   case 41: /* optionalcondition: IF expression  */
-#line 228 "debugger/commandy.y"
+#line 241 "debugger/commandy.y"
                                    { (yyval.exp) = (yyvsp[0].exp); }
-#line 1643 "debugger/commandy.c"
+#line 1656 "debugger/commandy.c"
     break;
 
   case 42: /* numberorpc: %empty  */
-#line 231 "debugger/commandy.y"
+#line 244 "debugger/commandy.y"
                           { (yyval.integer) = PC; }
-#line 1649 "debugger/commandy.c"
+#line 1662 "debugger/commandy.c"
     break;
 
   case 43: /* numberorpc: number  */
-#line 232 "debugger/commandy.y"
+#line 245 "debugger/commandy.y"
                           { (yyval.integer) = (yyvsp[0].integer); }
-#line 1655 "debugger/commandy.c"
+#line 1668 "debugger/commandy.c"
     break;
 
   case 44: /* expressionornull: %empty  */
-#line 235 "debugger/commandy.y"
+#line 248 "debugger/commandy.y"
                                 { (yyval.exp) = NULL; }
-#line 1661 "debugger/commandy.c"
+#line 1674 "debugger/commandy.c"
     break;
 
   case 45: /* expressionornull: expression  */
-#line 236 "debugger/commandy.y"
+#line 249 "debugger/commandy.y"
                                 { (yyval.exp) = (yyvsp[0].exp); }
-#line 1667 "debugger/commandy.c"
+#line 1680 "debugger/commandy.c"
     break;
 
   case 46: /* number: expression  */
-#line 239 "debugger/commandy.y"
+#line 252 "debugger/commandy.y"
                      { (yyval.integer) = debugger_expression_evaluate( (yyvsp[0].exp) ); }
-#line 1673 "debugger/commandy.c"
+#line 1686 "debugger/commandy.c"
     break;
 
   case 47: /* expression: NUMBER  */
-#line 242 "debugger/commandy.y"
+#line 255 "debugger/commandy.y"
                      { (yyval.exp) = debugger_expression_new_number( (yyvsp[0].integer), debugger_memory_pool );
 		       if( !(yyval.exp) ) YYABORT;
 		     }
-#line 1681 "debugger/commandy.c"
+#line 1694 "debugger/commandy.c"
     break;
 
   case 48: /* expression: STRING ':' STRING  */
-#line 245 "debugger/commandy.y"
+#line 258 "debugger/commandy.y"
                                 { (yyval.exp) = debugger_expression_new_system_variable( (yyvsp[-2].string), (yyvsp[0].string), debugger_memory_pool );
                                   if( !(yyval.exp) ) YYABORT;
                                 }
-#line 1689 "debugger/commandy.c"
+#line 1702 "debugger/commandy.c"
     break;
 
   case 49: /* expression: VARIABLE  */
-#line 248 "debugger/commandy.y"
+#line 261 "debugger/commandy.y"
                        { (yyval.exp) = debugger_expression_new_variable( (yyvsp[0].string), debugger_memory_pool );
 			 if( !(yyval.exp) ) YYABORT;
 		       }
-#line 1697 "debugger/commandy.c"
+#line 1710 "debugger/commandy.c"
     break;
 
   case 50: /* expression: '(' expression ')'  */
-#line 251 "debugger/commandy.y"
+#line 264 "debugger/commandy.y"
                                  { (yyval.exp) = (yyvsp[-1].exp); }
-#line 1703 "debugger/commandy.c"
+#line 1716 "debugger/commandy.c"
     break;
 
   case 51: /* expression: '[' expression ']'  */
-#line 252 "debugger/commandy.y"
+#line 265 "debugger/commandy.y"
                                  {
                 (yyval.exp) = debugger_expression_new_unaryop( DEBUGGER_TOKEN_DEREFERENCE, (yyvsp[-1].exp), debugger_memory_pool );
                 if( !(yyval.exp) ) YYABORT;
               }
-#line 1712 "debugger/commandy.c"
+#line 1725 "debugger/commandy.c"
     break;
 
   case 52: /* expression: '+' expression  */
-#line 256 "debugger/commandy.y"
+#line 269 "debugger/commandy.y"
                                           { (yyval.exp) = (yyvsp[0].exp); }
-#line 1718 "debugger/commandy.c"
+#line 1731 "debugger/commandy.c"
     break;
 
   case 53: /* expression: '-' expression  */
-#line 257 "debugger/commandy.y"
+#line 270 "debugger/commandy.y"
                                           {
 	        (yyval.exp) = debugger_expression_new_unaryop( '-', (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1727 "debugger/commandy.c"
+#line 1740 "debugger/commandy.c"
     break;
 
   case 54: /* expression: NEGATE expression  */
-#line 261 "debugger/commandy.y"
+#line 274 "debugger/commandy.y"
                                 {
 	        (yyval.exp) = debugger_expression_new_unaryop( (yyvsp[-1].token), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1736 "debugger/commandy.c"
+#line 1749 "debugger/commandy.c"
     break;
 
   case 55: /* expression: expression '+' expression  */
-#line 265 "debugger/commandy.y"
+#line 278 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '+', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1745 "debugger/commandy.c"
+#line 1758 "debugger/commandy.c"
     break;
 
   case 56: /* expression: expression '-' expression  */
-#line 269 "debugger/commandy.y"
+#line 282 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '-', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1754 "debugger/commandy.c"
+#line 1767 "debugger/commandy.c"
     break;
 
   case 57: /* expression: expression '*' expression  */
-#line 273 "debugger/commandy.y"
+#line 286 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '*', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1763 "debugger/commandy.c"
+#line 1776 "debugger/commandy.c"
     break;
 
   case 58: /* expression: expression '/' expression  */
-#line 277 "debugger/commandy.y"
+#line 290 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '/', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1772 "debugger/commandy.c"
+#line 1785 "debugger/commandy.c"
     break;
 
   case 59: /* expression: expression '%' expression  */
-#line 281 "debugger/commandy.y"
+#line 294 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '%', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1781 "debugger/commandy.c"
+#line 1794 "debugger/commandy.c"
     break;
 
   case 60: /* expression: expression LSHIFT expression  */
-#line 285 "debugger/commandy.y"
+#line 298 "debugger/commandy.y"
                                            {
 	        (yyval.exp) = debugger_expression_new_binaryop(
 		  DEBUGGER_TOKEN_LEFT_SHIFT, (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool
 		);
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1792 "debugger/commandy.c"
+#line 1805 "debugger/commandy.c"
     break;
 
   case 61: /* expression: expression RSHIFT expression  */
-#line 291 "debugger/commandy.y"
+#line 304 "debugger/commandy.y"
                                            {
 	        (yyval.exp) = debugger_expression_new_binaryop(
 		  DEBUGGER_TOKEN_RIGHT_SHIFT, (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool
 		);
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1803 "debugger/commandy.c"
+#line 1816 "debugger/commandy.c"
     break;
 
   case 62: /* expression: expression EQUALITY expression  */
-#line 297 "debugger/commandy.y"
+#line 310 "debugger/commandy.y"
                                              {
 	        (yyval.exp) = debugger_expression_new_binaryop( (yyvsp[-1].token), (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1812 "debugger/commandy.c"
+#line 1825 "debugger/commandy.c"
     break;
 
   case 63: /* expression: expression COMPARISON expression  */
-#line 301 "debugger/commandy.y"
+#line 314 "debugger/commandy.y"
                                                {
 	        (yyval.exp) = debugger_expression_new_binaryop( (yyvsp[-1].token), (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1821 "debugger/commandy.c"
+#line 1834 "debugger/commandy.c"
     break;
 
   case 64: /* expression: expression '&' expression  */
-#line 305 "debugger/commandy.y"
+#line 318 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '&', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1830 "debugger/commandy.c"
+#line 1843 "debugger/commandy.c"
     break;
 
   case 65: /* expression: expression '^' expression  */
-#line 309 "debugger/commandy.y"
+#line 322 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '^', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1839 "debugger/commandy.c"
+#line 1852 "debugger/commandy.c"
     break;
 
   case 66: /* expression: expression '|' expression  */
-#line 313 "debugger/commandy.y"
+#line 326 "debugger/commandy.y"
                                         {
 	        (yyval.exp) = debugger_expression_new_binaryop( '|', (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1848 "debugger/commandy.c"
+#line 1861 "debugger/commandy.c"
     break;
 
   case 67: /* expression: expression LOGICAL_AND expression  */
-#line 317 "debugger/commandy.y"
+#line 330 "debugger/commandy.y"
                                                 {
 	        (yyval.exp) = debugger_expression_new_binaryop(
 		  DEBUGGER_TOKEN_LOGICAL_AND, (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool
                 );
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1859 "debugger/commandy.c"
+#line 1872 "debugger/commandy.c"
     break;
 
   case 68: /* expression: expression LOGICAL_OR expression  */
-#line 323 "debugger/commandy.y"
+#line 336 "debugger/commandy.y"
                                                {
 	        (yyval.exp) = debugger_expression_new_binaryop(
 		  DEBUGGER_TOKEN_LOGICAL_OR, (yyvsp[-2].exp), (yyvsp[0].exp), debugger_memory_pool
 		);
 		if( !(yyval.exp) ) YYABORT;
 	      }
-#line 1870 "debugger/commandy.c"
+#line 1883 "debugger/commandy.c"
     break;
 
   case 69: /* debuggercommands: debuggercommand  */
-#line 331 "debugger/commandy.y"
+#line 344 "debugger/commandy.y"
                                     { (yyval.string) = (yyvsp[0].string); }
-#line 1876 "debugger/commandy.c"
+#line 1889 "debugger/commandy.c"
     break;
 
   case 70: /* debuggercommands: debuggercommands debuggercommand  */
-#line 332 "debugger/commandy.y"
+#line 345 "debugger/commandy.y"
                                                      {
-                      (yyval.string) = mempool_new( debugger_memory_pool, char, strlen( (yyvsp[-1].string) ) + strlen( (yyvsp[0].string) ) + 2 );
+                      (yyval.string) = fuse_mempool_new( debugger_memory_pool, char, strlen( (yyvsp[-1].string) ) + strlen( (yyvsp[0].string) ) + 2 );
                       sprintf( (yyval.string), "%s\n%s", (yyvsp[-1].string), (yyvsp[0].string) );
                     }
-#line 1885 "debugger/commandy.c"
+#line 1898 "debugger/commandy.c"
     break;
 
 
-#line 1889 "debugger/commandy.c"
+#line 1902 "debugger/commandy.c"
 
       default: break;
     }
@@ -2078,5 +2091,5 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 339 "debugger/commandy.y"
+#line 352 "debugger/commandy.y"
 

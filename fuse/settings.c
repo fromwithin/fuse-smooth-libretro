@@ -61,13 +61,19 @@
 #include "utils.h"
 
 /* The name of our configuration file */
-#ifdef WIN32
+#if defined (WIN32) || defined (__PS3__)
 #define CONFIG_FILE_NAME "fuse.cfg"
 #define FALLBACK_CONFIG_FILE_NAME CONFIG_FILE_NAME
 #else				/* #ifdef WIN32 */
 #define CONFIG_FILE_NAME "fuserc"
 #define FALLBACK_CONFIG_FILE_NAME ".fuserc"
 #endif				/* #ifdef WIN32 */
+
+/* This core is configured entirely through libretro core options and never
+   parses a command line, so there is no getopt_long() to call. Stub it out
+   rather than dragging in a getopt implementation that can only ever return
+   "no more options". */
+#define getopt_long(argc, argv, optstring, longopts, longindex) (-1)
 
 /* The current settings of options, etc */
 settings_info settings_current;
@@ -328,7 +334,7 @@ settings_info settings_default = {
   /* zxmmc_enabled */ 0,
   /* zxmmc_file */ (char *)NULL,
   /* zxprinter */ 1,
-#line 129"./settings.pl"
+#line 135"./settings.pl"
   /* show_help */ 0,
   /* show_version */ 0,
 };
@@ -362,8 +368,15 @@ settings_init( int *first_arg, int argc, char **argv )
     if( error ) return error;
   }
 
-  error = settings_command_line( &settings_current, first_arg, argc, argv );
-  if( error ) return error;
+  /* With getopt_long() stubbed out above, settings_command_line() can only
+     walk off the end of an empty argv; skip it entirely when the frontend
+     passed nothing to parse. */
+  if( argc > 1 ) {
+    error = settings_command_line( &settings_current, first_arg, argc, argv );
+    if( error ) return error;
+  } else {
+    *first_arg = 1;
+  }
 
 #ifdef ENABLE_AUTOMATION
   if( automation_validate_scenario() ) return 1;
@@ -2359,7 +2372,7 @@ parse_xml( xmlDocPtr doc, settings_info *settings )
         xmlFree( xmlstring );
       }
     } else
-#line 351"./settings.pl"
+#line 364"./settings.pl"
     if( !strcmp( (const char*)node->name, "text" ) ) {
       /* Do nothing */
     } else {
@@ -2826,7 +2839,7 @@ settings_write_config( settings_info *settings )
   if( settings->zxmmc_file )
     xmlNewTextChild( root, NULL, (const xmlChar*)"zxmmcfile", (const xmlChar*)settings->zxmmc_file );
   xmlNewTextChild( root, NULL, (const xmlChar*)"zxprinter", (const xmlChar*)(settings->zxprinter ? "1" : "0") );
-#line 408"./settings.pl"
+#line 421"./settings.pl"
 
   xmlSaveFormatFile( path, doc, 1 );
 
@@ -2842,7 +2855,7 @@ settings_write_config( settings_info *settings )
 static int
 read_config_file( settings_info *settings )
 {
-  const char *cfgdir; char path[ PATH_MAX ];
+  const char *cfgdir; char *path;
   int error;
   settings_info new_settings;
 
@@ -2850,15 +2863,28 @@ read_config_file( settings_info *settings )
 
   cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
 
+  /* A build whose compat layer has no config directory to offer (the
+     libretro one returns the empty string, because the core is configured
+     through core options and has no config file at all) would otherwise
+     compose "/" CONFIG_FILE_NAME and look for that on every load - a path
+     rooted at the current drive, for a file that by design never exists.
+     No directory means no config file. */
+  if( !*cfgdir ) return 0;
+
+  /* PATH_MAX bytes, on the heap rather than in this frame: this runs on the
+     content-loading path, where libretro frontends may give the core thread
+     little stack to spare. */
+  path = libspectrum_new( char, PATH_MAX );
+
   snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
 
   /* See if the file exists; if doesn't, it's not a problem */
   if( !compat_file_exists( path ) ) {
     /* Look for the config file in the fallback location, if there is one */
     const char *fallbackdir = compat_get_fallback_config_path();
-    if( !fallbackdir ) return 0;
+    if( !fallbackdir ) { libspectrum_free( path ); return 0; }
     snprintf( path, PATH_MAX, "%s/%s", fallbackdir, FALLBACK_CONFIG_FILE_NAME );
-    if( !compat_file_exists( path ) ) return 0;
+    if( !compat_file_exists( path ) ) { libspectrum_free( path ); return 0; }
   }
 
   memset( &new_settings, 0, sizeof( new_settings ) );
@@ -2869,6 +2895,7 @@ read_config_file( settings_info *settings )
     settings_free( &new_settings );
     ui_error( UI_ERROR_WARNING,
               "ignoring unrecognised config file '%s'; using defaults", path );
+    libspectrum_free( path );
     return 0;
   }
 
@@ -2877,10 +2904,12 @@ read_config_file( settings_info *settings )
     settings_free( &new_settings );
     ui_error( UI_ERROR_WARNING,
               "ignoring unrecognised config file '%s'; using defaults", path );
+    libspectrum_free( path );
     return 0;
   }
 
   utils_close_file( &file );
+  libspectrum_free( path );
 
   settings_copy_internal( settings, &new_settings );
   settings_free( &new_settings );
@@ -4005,7 +4034,7 @@ parse_ini( utils_file *file, settings_info *settings )
     while( ( cpos < ( file->buffer + file->length ) ) &&
            ( *cpos == '\r' || *cpos == '\n' ) ) cpos++;
 
-#line 573"./settings.pl"
+#line 602"./settings.pl"
   }
 
   return 0;
@@ -4051,6 +4080,11 @@ settings_write_config( settings_info *settings )
   compat_fd doc;
 
   cfgdir = compat_get_config_path(); if( !cfgdir ) return 1;
+
+  /* See read_config_file(): with no config directory this would compose
+     "/" CONFIG_FILE_NAME and create it at the root of the current drive.
+     There is nowhere to save to, so don't. */
+  if( !*cfgdir ) return 0;
 
   snprintf( path, PATH_MAX, "%s/%s", cfgdir, CONFIG_FILE_NAME );
 
@@ -4823,7 +4857,7 @@ settings_write_config( settings_info *settings )
   if( settings_boolean_write( doc, "zxprinter",
                               settings->zxprinter ) )
     goto error;
-#line 665"./settings.pl"
+#line 699"./settings.pl"
 
   compat_file_close( doc );
 
@@ -5179,7 +5213,7 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "zxmmc-file", 1, NULL, 434 },
     {    "zxprinter", 0, &(settings->zxprinter), 1 },
     { "no-zxprinter", 0, &(settings->zxprinter), 0 },
-#line 739"./settings.pl"
+#line 773"./settings.pl"
 
 #ifdef ENABLE_AUTOMATION
     { "automation-output", 1, NULL, 1000 },
@@ -5402,7 +5436,7 @@ settings_command_line( settings_info *settings, int *first_arg,
     case 432: settings_set_string( &settings->zxatasp_slave_file, optarg ); break;
     case 433: settings_set_string( &settings->zxcf_pri_file, optarg ); break;
     case 434: settings_set_string( &settings->zxmmc_file, optarg ); break;
-#line 853"./settings.pl"
+#line 887"./settings.pl"
 
 #ifdef ENABLE_AUTOMATION
     case 1000:
@@ -6075,7 +6109,7 @@ settings_copy_internal( settings_info *dest, settings_info *src )
     dest->zxmmc_file = utils_safe_strdup( src->zxmmc_file );
   }
   dest->zxprinter = src->zxprinter;
-#line 939"./settings.pl"
+#line 973"./settings.pl"
 }
 
 /* Copy one settings object to another */
@@ -6168,124 +6202,124 @@ settings_set_string( char **string_setting, const char *value )
 int
 settings_free( settings_info *settings )
 {
-  if( settings->betadisk_file ) libspectrum_free( settings->betadisk_file );
-  if( settings->dck_file ) libspectrum_free( settings->dck_file );
-  if( settings->debugger_command ) libspectrum_free( settings->debugger_command );
-  if( settings->didaktik80disk_file ) libspectrum_free( settings->didaktik80disk_file );
-  if( settings->discipledisk_file ) libspectrum_free( settings->discipledisk_file );
-  if( settings->disk_try_merge ) libspectrum_free( settings->disk_try_merge );
-  if( settings->divide_master_file ) libspectrum_free( settings->divide_master_file );
-  if( settings->divide_slave_file ) libspectrum_free( settings->divide_slave_file );
-  if( settings->divmmc_file ) libspectrum_free( settings->divmmc_file );
-  if( settings->drive_beta128a_type ) libspectrum_free( settings->drive_beta128a_type );
-  if( settings->drive_beta128b_type ) libspectrum_free( settings->drive_beta128b_type );
-  if( settings->drive_beta128c_type ) libspectrum_free( settings->drive_beta128c_type );
-  if( settings->drive_beta128d_type ) libspectrum_free( settings->drive_beta128d_type );
-  if( settings->drive_didaktik80a_type ) libspectrum_free( settings->drive_didaktik80a_type );
-  if( settings->drive_didaktik80b_type ) libspectrum_free( settings->drive_didaktik80b_type );
-  if( settings->drive_disciple1_type ) libspectrum_free( settings->drive_disciple1_type );
-  if( settings->drive_disciple2_type ) libspectrum_free( settings->drive_disciple2_type );
-  if( settings->drive_opus1_type ) libspectrum_free( settings->drive_opus1_type );
-  if( settings->drive_opus2_type ) libspectrum_free( settings->drive_opus2_type );
-  if( settings->drive_plus3a_type ) libspectrum_free( settings->drive_plus3a_type );
-  if( settings->drive_plus3b_type ) libspectrum_free( settings->drive_plus3b_type );
-  if( settings->drive_plusd1_type ) libspectrum_free( settings->drive_plusd1_type );
-  if( settings->drive_plusd2_type ) libspectrum_free( settings->drive_plusd2_type );
-  if( settings->if2_file ) libspectrum_free( settings->if2_file );
-  if( settings->mdr_file ) libspectrum_free( settings->mdr_file );
-  if( settings->mdr_file2 ) libspectrum_free( settings->mdr_file2 );
-  if( settings->mdr_file3 ) libspectrum_free( settings->mdr_file3 );
-  if( settings->mdr_file4 ) libspectrum_free( settings->mdr_file4 );
-  if( settings->mdr_file5 ) libspectrum_free( settings->mdr_file5 );
-  if( settings->mdr_file6 ) libspectrum_free( settings->mdr_file6 );
-  if( settings->mdr_file7 ) libspectrum_free( settings->mdr_file7 );
-  if( settings->mdr_file8 ) libspectrum_free( settings->mdr_file8 );
-  if( settings->movie_compr ) libspectrum_free( settings->movie_compr );
-  if( settings->movie_start ) libspectrum_free( settings->movie_start );
-  if( settings->opusdisk_file ) libspectrum_free( settings->opusdisk_file );
-  if( settings->phantom_typist_mode ) libspectrum_free( settings->phantom_typist_mode );
-  if( settings->playback_file ) libspectrum_free( settings->playback_file );
-  if( settings->plus3disk_file ) libspectrum_free( settings->plus3disk_file );
-  if( settings->plusddisk_file ) libspectrum_free( settings->plusddisk_file );
-  if( settings->printer_graphics_filename ) libspectrum_free( settings->printer_graphics_filename );
-  if( settings->printer_text_filename ) libspectrum_free( settings->printer_text_filename );
-  if( settings->record_file ) libspectrum_free( settings->record_file );
-  if( settings->rom_128_0 ) libspectrum_free( settings->rom_128_0 );
-  if( settings->rom_128_1 ) libspectrum_free( settings->rom_128_1 );
-  if( settings->rom_16 ) libspectrum_free( settings->rom_16 );
-  if( settings->rom_48 ) libspectrum_free( settings->rom_48 );
-  if( settings->rom_beta128 ) libspectrum_free( settings->rom_beta128 );
-  if( settings->rom_didaktik80 ) libspectrum_free( settings->rom_didaktik80 );
-  if( settings->rom_disciple ) libspectrum_free( settings->rom_disciple );
-  if( settings->rom_interface_1 ) libspectrum_free( settings->rom_interface_1 );
-  if( settings->rom_multiface1 ) libspectrum_free( settings->rom_multiface1 );
-  if( settings->rom_multiface128 ) libspectrum_free( settings->rom_multiface128 );
-  if( settings->rom_multiface3 ) libspectrum_free( settings->rom_multiface3 );
-  if( settings->rom_opus ) libspectrum_free( settings->rom_opus );
-  if( settings->rom_pentagon1024_0 ) libspectrum_free( settings->rom_pentagon1024_0 );
-  if( settings->rom_pentagon1024_1 ) libspectrum_free( settings->rom_pentagon1024_1 );
-  if( settings->rom_pentagon1024_2 ) libspectrum_free( settings->rom_pentagon1024_2 );
-  if( settings->rom_pentagon1024_3 ) libspectrum_free( settings->rom_pentagon1024_3 );
-  if( settings->rom_pentagon512_0 ) libspectrum_free( settings->rom_pentagon512_0 );
-  if( settings->rom_pentagon512_1 ) libspectrum_free( settings->rom_pentagon512_1 );
-  if( settings->rom_pentagon512_2 ) libspectrum_free( settings->rom_pentagon512_2 );
-  if( settings->rom_pentagon512_3 ) libspectrum_free( settings->rom_pentagon512_3 );
-  if( settings->rom_pentagon_0 ) libspectrum_free( settings->rom_pentagon_0 );
-  if( settings->rom_pentagon_1 ) libspectrum_free( settings->rom_pentagon_1 );
-  if( settings->rom_pentagon_2 ) libspectrum_free( settings->rom_pentagon_2 );
-  if( settings->rom_plus2_0 ) libspectrum_free( settings->rom_plus2_0 );
-  if( settings->rom_plus2_1 ) libspectrum_free( settings->rom_plus2_1 );
-  if( settings->rom_plus2a_0 ) libspectrum_free( settings->rom_plus2a_0 );
-  if( settings->rom_plus2a_1 ) libspectrum_free( settings->rom_plus2a_1 );
-  if( settings->rom_plus2a_2 ) libspectrum_free( settings->rom_plus2a_2 );
-  if( settings->rom_plus2a_3 ) libspectrum_free( settings->rom_plus2a_3 );
-  if( settings->rom_plus3_0 ) libspectrum_free( settings->rom_plus3_0 );
-  if( settings->rom_plus3_1 ) libspectrum_free( settings->rom_plus3_1 );
-  if( settings->rom_plus3_2 ) libspectrum_free( settings->rom_plus3_2 );
-  if( settings->rom_plus3_3 ) libspectrum_free( settings->rom_plus3_3 );
-  if( settings->rom_plus3e_0 ) libspectrum_free( settings->rom_plus3e_0 );
-  if( settings->rom_plus3e_1 ) libspectrum_free( settings->rom_plus3e_1 );
-  if( settings->rom_plus3e_2 ) libspectrum_free( settings->rom_plus3e_2 );
-  if( settings->rom_plus3e_3 ) libspectrum_free( settings->rom_plus3e_3 );
-  if( settings->rom_plusd ) libspectrum_free( settings->rom_plusd );
-  if( settings->rom_scorpion_0 ) libspectrum_free( settings->rom_scorpion_0 );
-  if( settings->rom_scorpion_1 ) libspectrum_free( settings->rom_scorpion_1 );
-  if( settings->rom_scorpion_2 ) libspectrum_free( settings->rom_scorpion_2 );
-  if( settings->rom_scorpion_3 ) libspectrum_free( settings->rom_scorpion_3 );
-  if( settings->rom_sp0256 ) libspectrum_free( settings->rom_sp0256 );
-  if( settings->rom_spec_se_0 ) libspectrum_free( settings->rom_spec_se_0 );
-  if( settings->rom_spec_se_1 ) libspectrum_free( settings->rom_spec_se_1 );
-  if( settings->rom_speccyboot ) libspectrum_free( settings->rom_speccyboot );
-  if( settings->rom_tc2048 ) libspectrum_free( settings->rom_tc2048 );
-  if( settings->rom_tc2068_0 ) libspectrum_free( settings->rom_tc2068_0 );
-  if( settings->rom_tc2068_1 ) libspectrum_free( settings->rom_tc2068_1 );
-  if( settings->rom_ts2068_0 ) libspectrum_free( settings->rom_ts2068_0 );
-  if( settings->rom_ts2068_1 ) libspectrum_free( settings->rom_ts2068_1 );
-  if( settings->rom_ttx2000s ) libspectrum_free( settings->rom_ttx2000s );
-  if( settings->rom_usource ) libspectrum_free( settings->rom_usource );
-  if( settings->rom_uspeech ) libspectrum_free( settings->rom_uspeech );
-  if( settings->rs232_rx ) libspectrum_free( settings->rs232_rx );
-  if( settings->rs232_tx ) libspectrum_free( settings->rs232_tx );
-  if( settings->simpleide_master_file ) libspectrum_free( settings->simpleide_master_file );
-  if( settings->simpleide_slave_file ) libspectrum_free( settings->simpleide_slave_file );
-  if( settings->snapshot ) libspectrum_free( settings->snapshot );
-  if( settings->snet ) libspectrum_free( settings->snet );
-  if( settings->sound_device ) libspectrum_free( settings->sound_device );
-  if( settings->speaker_type ) libspectrum_free( settings->speaker_type );
-  if( settings->speccyboot_tap ) libspectrum_free( settings->speccyboot_tap );
-  if( settings->start_machine ) libspectrum_free( settings->start_machine );
-  if( settings->start_scaler_mode ) libspectrum_free( settings->start_scaler_mode );
-  if( settings->stereo_ay ) libspectrum_free( settings->stereo_ay );
-  if( settings->tape_file ) libspectrum_free( settings->tape_file );
-  if( settings->teletext_addr_1 ) libspectrum_free( settings->teletext_addr_1 );
-  if( settings->teletext_addr_2 ) libspectrum_free( settings->teletext_addr_2 );
-  if( settings->teletext_addr_3 ) libspectrum_free( settings->teletext_addr_3 );
-  if( settings->teletext_addr_4 ) libspectrum_free( settings->teletext_addr_4 );
-  if( settings->zxatasp_master_file ) libspectrum_free( settings->zxatasp_master_file );
-  if( settings->zxatasp_slave_file ) libspectrum_free( settings->zxatasp_slave_file );
-  if( settings->zxcf_pri_file ) libspectrum_free( settings->zxcf_pri_file );
-  if( settings->zxmmc_file ) libspectrum_free( settings->zxmmc_file );
-#line 1040"./settings.pl"
+  if( settings->betadisk_file ) { libspectrum_free( settings->betadisk_file ); settings->betadisk_file = NULL; }
+  if( settings->dck_file ) { libspectrum_free( settings->dck_file ); settings->dck_file = NULL; }
+  if( settings->debugger_command ) { libspectrum_free( settings->debugger_command ); settings->debugger_command = NULL; }
+  if( settings->didaktik80disk_file ) { libspectrum_free( settings->didaktik80disk_file ); settings->didaktik80disk_file = NULL; }
+  if( settings->discipledisk_file ) { libspectrum_free( settings->discipledisk_file ); settings->discipledisk_file = NULL; }
+  if( settings->disk_try_merge ) { libspectrum_free( settings->disk_try_merge ); settings->disk_try_merge = NULL; }
+  if( settings->divide_master_file ) { libspectrum_free( settings->divide_master_file ); settings->divide_master_file = NULL; }
+  if( settings->divide_slave_file ) { libspectrum_free( settings->divide_slave_file ); settings->divide_slave_file = NULL; }
+  if( settings->divmmc_file ) { libspectrum_free( settings->divmmc_file ); settings->divmmc_file = NULL; }
+  if( settings->drive_beta128a_type ) { libspectrum_free( settings->drive_beta128a_type ); settings->drive_beta128a_type = NULL; }
+  if( settings->drive_beta128b_type ) { libspectrum_free( settings->drive_beta128b_type ); settings->drive_beta128b_type = NULL; }
+  if( settings->drive_beta128c_type ) { libspectrum_free( settings->drive_beta128c_type ); settings->drive_beta128c_type = NULL; }
+  if( settings->drive_beta128d_type ) { libspectrum_free( settings->drive_beta128d_type ); settings->drive_beta128d_type = NULL; }
+  if( settings->drive_didaktik80a_type ) { libspectrum_free( settings->drive_didaktik80a_type ); settings->drive_didaktik80a_type = NULL; }
+  if( settings->drive_didaktik80b_type ) { libspectrum_free( settings->drive_didaktik80b_type ); settings->drive_didaktik80b_type = NULL; }
+  if( settings->drive_disciple1_type ) { libspectrum_free( settings->drive_disciple1_type ); settings->drive_disciple1_type = NULL; }
+  if( settings->drive_disciple2_type ) { libspectrum_free( settings->drive_disciple2_type ); settings->drive_disciple2_type = NULL; }
+  if( settings->drive_opus1_type ) { libspectrum_free( settings->drive_opus1_type ); settings->drive_opus1_type = NULL; }
+  if( settings->drive_opus2_type ) { libspectrum_free( settings->drive_opus2_type ); settings->drive_opus2_type = NULL; }
+  if( settings->drive_plus3a_type ) { libspectrum_free( settings->drive_plus3a_type ); settings->drive_plus3a_type = NULL; }
+  if( settings->drive_plus3b_type ) { libspectrum_free( settings->drive_plus3b_type ); settings->drive_plus3b_type = NULL; }
+  if( settings->drive_plusd1_type ) { libspectrum_free( settings->drive_plusd1_type ); settings->drive_plusd1_type = NULL; }
+  if( settings->drive_plusd2_type ) { libspectrum_free( settings->drive_plusd2_type ); settings->drive_plusd2_type = NULL; }
+  if( settings->if2_file ) { libspectrum_free( settings->if2_file ); settings->if2_file = NULL; }
+  if( settings->mdr_file ) { libspectrum_free( settings->mdr_file ); settings->mdr_file = NULL; }
+  if( settings->mdr_file2 ) { libspectrum_free( settings->mdr_file2 ); settings->mdr_file2 = NULL; }
+  if( settings->mdr_file3 ) { libspectrum_free( settings->mdr_file3 ); settings->mdr_file3 = NULL; }
+  if( settings->mdr_file4 ) { libspectrum_free( settings->mdr_file4 ); settings->mdr_file4 = NULL; }
+  if( settings->mdr_file5 ) { libspectrum_free( settings->mdr_file5 ); settings->mdr_file5 = NULL; }
+  if( settings->mdr_file6 ) { libspectrum_free( settings->mdr_file6 ); settings->mdr_file6 = NULL; }
+  if( settings->mdr_file7 ) { libspectrum_free( settings->mdr_file7 ); settings->mdr_file7 = NULL; }
+  if( settings->mdr_file8 ) { libspectrum_free( settings->mdr_file8 ); settings->mdr_file8 = NULL; }
+  if( settings->movie_compr ) { libspectrum_free( settings->movie_compr ); settings->movie_compr = NULL; }
+  if( settings->movie_start ) { libspectrum_free( settings->movie_start ); settings->movie_start = NULL; }
+  if( settings->opusdisk_file ) { libspectrum_free( settings->opusdisk_file ); settings->opusdisk_file = NULL; }
+  if( settings->phantom_typist_mode ) { libspectrum_free( settings->phantom_typist_mode ); settings->phantom_typist_mode = NULL; }
+  if( settings->playback_file ) { libspectrum_free( settings->playback_file ); settings->playback_file = NULL; }
+  if( settings->plus3disk_file ) { libspectrum_free( settings->plus3disk_file ); settings->plus3disk_file = NULL; }
+  if( settings->plusddisk_file ) { libspectrum_free( settings->plusddisk_file ); settings->plusddisk_file = NULL; }
+  if( settings->printer_graphics_filename ) { libspectrum_free( settings->printer_graphics_filename ); settings->printer_graphics_filename = NULL; }
+  if( settings->printer_text_filename ) { libspectrum_free( settings->printer_text_filename ); settings->printer_text_filename = NULL; }
+  if( settings->record_file ) { libspectrum_free( settings->record_file ); settings->record_file = NULL; }
+  if( settings->rom_128_0 ) { libspectrum_free( settings->rom_128_0 ); settings->rom_128_0 = NULL; }
+  if( settings->rom_128_1 ) { libspectrum_free( settings->rom_128_1 ); settings->rom_128_1 = NULL; }
+  if( settings->rom_16 ) { libspectrum_free( settings->rom_16 ); settings->rom_16 = NULL; }
+  if( settings->rom_48 ) { libspectrum_free( settings->rom_48 ); settings->rom_48 = NULL; }
+  if( settings->rom_beta128 ) { libspectrum_free( settings->rom_beta128 ); settings->rom_beta128 = NULL; }
+  if( settings->rom_didaktik80 ) { libspectrum_free( settings->rom_didaktik80 ); settings->rom_didaktik80 = NULL; }
+  if( settings->rom_disciple ) { libspectrum_free( settings->rom_disciple ); settings->rom_disciple = NULL; }
+  if( settings->rom_interface_1 ) { libspectrum_free( settings->rom_interface_1 ); settings->rom_interface_1 = NULL; }
+  if( settings->rom_multiface1 ) { libspectrum_free( settings->rom_multiface1 ); settings->rom_multiface1 = NULL; }
+  if( settings->rom_multiface128 ) { libspectrum_free( settings->rom_multiface128 ); settings->rom_multiface128 = NULL; }
+  if( settings->rom_multiface3 ) { libspectrum_free( settings->rom_multiface3 ); settings->rom_multiface3 = NULL; }
+  if( settings->rom_opus ) { libspectrum_free( settings->rom_opus ); settings->rom_opus = NULL; }
+  if( settings->rom_pentagon1024_0 ) { libspectrum_free( settings->rom_pentagon1024_0 ); settings->rom_pentagon1024_0 = NULL; }
+  if( settings->rom_pentagon1024_1 ) { libspectrum_free( settings->rom_pentagon1024_1 ); settings->rom_pentagon1024_1 = NULL; }
+  if( settings->rom_pentagon1024_2 ) { libspectrum_free( settings->rom_pentagon1024_2 ); settings->rom_pentagon1024_2 = NULL; }
+  if( settings->rom_pentagon1024_3 ) { libspectrum_free( settings->rom_pentagon1024_3 ); settings->rom_pentagon1024_3 = NULL; }
+  if( settings->rom_pentagon512_0 ) { libspectrum_free( settings->rom_pentagon512_0 ); settings->rom_pentagon512_0 = NULL; }
+  if( settings->rom_pentagon512_1 ) { libspectrum_free( settings->rom_pentagon512_1 ); settings->rom_pentagon512_1 = NULL; }
+  if( settings->rom_pentagon512_2 ) { libspectrum_free( settings->rom_pentagon512_2 ); settings->rom_pentagon512_2 = NULL; }
+  if( settings->rom_pentagon512_3 ) { libspectrum_free( settings->rom_pentagon512_3 ); settings->rom_pentagon512_3 = NULL; }
+  if( settings->rom_pentagon_0 ) { libspectrum_free( settings->rom_pentagon_0 ); settings->rom_pentagon_0 = NULL; }
+  if( settings->rom_pentagon_1 ) { libspectrum_free( settings->rom_pentagon_1 ); settings->rom_pentagon_1 = NULL; }
+  if( settings->rom_pentagon_2 ) { libspectrum_free( settings->rom_pentagon_2 ); settings->rom_pentagon_2 = NULL; }
+  if( settings->rom_plus2_0 ) { libspectrum_free( settings->rom_plus2_0 ); settings->rom_plus2_0 = NULL; }
+  if( settings->rom_plus2_1 ) { libspectrum_free( settings->rom_plus2_1 ); settings->rom_plus2_1 = NULL; }
+  if( settings->rom_plus2a_0 ) { libspectrum_free( settings->rom_plus2a_0 ); settings->rom_plus2a_0 = NULL; }
+  if( settings->rom_plus2a_1 ) { libspectrum_free( settings->rom_plus2a_1 ); settings->rom_plus2a_1 = NULL; }
+  if( settings->rom_plus2a_2 ) { libspectrum_free( settings->rom_plus2a_2 ); settings->rom_plus2a_2 = NULL; }
+  if( settings->rom_plus2a_3 ) { libspectrum_free( settings->rom_plus2a_3 ); settings->rom_plus2a_3 = NULL; }
+  if( settings->rom_plus3_0 ) { libspectrum_free( settings->rom_plus3_0 ); settings->rom_plus3_0 = NULL; }
+  if( settings->rom_plus3_1 ) { libspectrum_free( settings->rom_plus3_1 ); settings->rom_plus3_1 = NULL; }
+  if( settings->rom_plus3_2 ) { libspectrum_free( settings->rom_plus3_2 ); settings->rom_plus3_2 = NULL; }
+  if( settings->rom_plus3_3 ) { libspectrum_free( settings->rom_plus3_3 ); settings->rom_plus3_3 = NULL; }
+  if( settings->rom_plus3e_0 ) { libspectrum_free( settings->rom_plus3e_0 ); settings->rom_plus3e_0 = NULL; }
+  if( settings->rom_plus3e_1 ) { libspectrum_free( settings->rom_plus3e_1 ); settings->rom_plus3e_1 = NULL; }
+  if( settings->rom_plus3e_2 ) { libspectrum_free( settings->rom_plus3e_2 ); settings->rom_plus3e_2 = NULL; }
+  if( settings->rom_plus3e_3 ) { libspectrum_free( settings->rom_plus3e_3 ); settings->rom_plus3e_3 = NULL; }
+  if( settings->rom_plusd ) { libspectrum_free( settings->rom_plusd ); settings->rom_plusd = NULL; }
+  if( settings->rom_scorpion_0 ) { libspectrum_free( settings->rom_scorpion_0 ); settings->rom_scorpion_0 = NULL; }
+  if( settings->rom_scorpion_1 ) { libspectrum_free( settings->rom_scorpion_1 ); settings->rom_scorpion_1 = NULL; }
+  if( settings->rom_scorpion_2 ) { libspectrum_free( settings->rom_scorpion_2 ); settings->rom_scorpion_2 = NULL; }
+  if( settings->rom_scorpion_3 ) { libspectrum_free( settings->rom_scorpion_3 ); settings->rom_scorpion_3 = NULL; }
+  if( settings->rom_sp0256 ) { libspectrum_free( settings->rom_sp0256 ); settings->rom_sp0256 = NULL; }
+  if( settings->rom_spec_se_0 ) { libspectrum_free( settings->rom_spec_se_0 ); settings->rom_spec_se_0 = NULL; }
+  if( settings->rom_spec_se_1 ) { libspectrum_free( settings->rom_spec_se_1 ); settings->rom_spec_se_1 = NULL; }
+  if( settings->rom_speccyboot ) { libspectrum_free( settings->rom_speccyboot ); settings->rom_speccyboot = NULL; }
+  if( settings->rom_tc2048 ) { libspectrum_free( settings->rom_tc2048 ); settings->rom_tc2048 = NULL; }
+  if( settings->rom_tc2068_0 ) { libspectrum_free( settings->rom_tc2068_0 ); settings->rom_tc2068_0 = NULL; }
+  if( settings->rom_tc2068_1 ) { libspectrum_free( settings->rom_tc2068_1 ); settings->rom_tc2068_1 = NULL; }
+  if( settings->rom_ts2068_0 ) { libspectrum_free( settings->rom_ts2068_0 ); settings->rom_ts2068_0 = NULL; }
+  if( settings->rom_ts2068_1 ) { libspectrum_free( settings->rom_ts2068_1 ); settings->rom_ts2068_1 = NULL; }
+  if( settings->rom_ttx2000s ) { libspectrum_free( settings->rom_ttx2000s ); settings->rom_ttx2000s = NULL; }
+  if( settings->rom_usource ) { libspectrum_free( settings->rom_usource ); settings->rom_usource = NULL; }
+  if( settings->rom_uspeech ) { libspectrum_free( settings->rom_uspeech ); settings->rom_uspeech = NULL; }
+  if( settings->rs232_rx ) { libspectrum_free( settings->rs232_rx ); settings->rs232_rx = NULL; }
+  if( settings->rs232_tx ) { libspectrum_free( settings->rs232_tx ); settings->rs232_tx = NULL; }
+  if( settings->simpleide_master_file ) { libspectrum_free( settings->simpleide_master_file ); settings->simpleide_master_file = NULL; }
+  if( settings->simpleide_slave_file ) { libspectrum_free( settings->simpleide_slave_file ); settings->simpleide_slave_file = NULL; }
+  if( settings->snapshot ) { libspectrum_free( settings->snapshot ); settings->snapshot = NULL; }
+  if( settings->snet ) { libspectrum_free( settings->snet ); settings->snet = NULL; }
+  if( settings->sound_device ) { libspectrum_free( settings->sound_device ); settings->sound_device = NULL; }
+  if( settings->speaker_type ) { libspectrum_free( settings->speaker_type ); settings->speaker_type = NULL; }
+  if( settings->speccyboot_tap ) { libspectrum_free( settings->speccyboot_tap ); settings->speccyboot_tap = NULL; }
+  if( settings->start_machine ) { libspectrum_free( settings->start_machine ); settings->start_machine = NULL; }
+  if( settings->start_scaler_mode ) { libspectrum_free( settings->start_scaler_mode ); settings->start_scaler_mode = NULL; }
+  if( settings->stereo_ay ) { libspectrum_free( settings->stereo_ay ); settings->stereo_ay = NULL; }
+  if( settings->tape_file ) { libspectrum_free( settings->tape_file ); settings->tape_file = NULL; }
+  if( settings->teletext_addr_1 ) { libspectrum_free( settings->teletext_addr_1 ); settings->teletext_addr_1 = NULL; }
+  if( settings->teletext_addr_2 ) { libspectrum_free( settings->teletext_addr_2 ); settings->teletext_addr_2 = NULL; }
+  if( settings->teletext_addr_3 ) { libspectrum_free( settings->teletext_addr_3 ); settings->teletext_addr_3 = NULL; }
+  if( settings->teletext_addr_4 ) { libspectrum_free( settings->teletext_addr_4 ); settings->teletext_addr_4 = NULL; }
+  if( settings->zxatasp_master_file ) { libspectrum_free( settings->zxatasp_master_file ); settings->zxatasp_master_file = NULL; }
+  if( settings->zxatasp_slave_file ) { libspectrum_free( settings->zxatasp_slave_file ); settings->zxatasp_slave_file = NULL; }
+  if( settings->zxcf_pri_file ) { libspectrum_free( settings->zxcf_pri_file ); settings->zxcf_pri_file = NULL; }
+  if( settings->zxmmc_file ) { libspectrum_free( settings->zxmmc_file ); settings->zxmmc_file = NULL; }
+#line 1074"./settings.pl"
 
   return 0;
 }

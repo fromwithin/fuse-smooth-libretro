@@ -31,7 +31,6 @@
 #include "display_internal.h"
 #include "infrastructure/startup_manager.h"
 #include "machine.h"
-#include "movie.h"
 #include "peripherals/scld.h"
 #include "rectangle.h"
 #include "settings.h"
@@ -94,21 +93,24 @@ display_init( int *argc, char ***argv )
 static int
 display_init_wrapper( void *context )
 {
+  /* The Wii has an explicit call to display_init for now. The module is
+     still registered there so that modules depending on it can start. */
+#ifndef GEKKO
   display_startup_context *typed_context =
     (display_startup_context *)context;
 
   return display_init( typed_context->argc, typed_context->argv );
+#else                           /* #ifndef GEKKO */
+  return 0;
+#endif                          /* #ifndef GEKKO */
 }
 
 void
 display_register_startup( display_startup_context *context )
 {
-  /* The Wii has an explicit call to display_init for now */
-#ifndef GEKKO
   startup_manager_register_no_dependencies( STARTUP_MANAGER_MODULE_DISPLAY,
                                             display_init_wrapper, context,
                                             NULL );
-#endif                          /* #ifndef GEKKO */
 }
 
 /* Send the updated screen to the UI-specific code */
@@ -122,15 +124,7 @@ update_ui_screen( void )
 
   if( settings_current.frame_rate <= ++frame_count ) {
     frame_count = 0;
-    if( movie_recording ) {
-      movie_start_frame();
-    }
-
     if( display_redraw_all ) {
-      if( movie_recording ) {
-        movie_add_area( 0, 0, DISPLAY_ASPECT_WIDTH >> 3,
-                        DISPLAY_SCREEN_HEIGHT );
-      }
       uidisplay_area( 0, 0,
                       scale * DISPLAY_ASPECT_WIDTH,
                       scale * DISPLAY_SCREEN_HEIGHT );
@@ -139,9 +133,6 @@ update_ui_screen( void )
       for( i = 0, ptr = rectangle_inactive;
            i < rectangle_inactive_count;
            i++, ptr++ ) {
-        if( movie_recording ) {
-          movie_add_area( ptr->x, ptr->y, ptr->w, ptr->h );
-        }
         uidisplay_area( 8 * scale * ptr->x, scale * ptr->y,
                         8 * scale * ptr->w, scale * ptr->h );
       }
