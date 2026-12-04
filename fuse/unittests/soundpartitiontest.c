@@ -280,14 +280,14 @@ sources_at( libspectrum_dword time )
   if( test_sources & 1 ) sound_ula( time, ( time / 97 + f ) & 1,
                                    ( time / 131 + f ) & 1 );
   if( test_sources & 2 ) {
-    sound_ay_write( 0, 17 + ( time + f ) % 29, time );
-    sound_ay_write( 1, 0, time );
-    sound_ay_write( 6, 7, time );
-    sound_ay_write( 7, 0x30, time );
-    sound_ay_write( 8, 12, time );
-    sound_ay_write( 9, 16, time );
-    sound_ay_write( 11, 3, time );
-    sound_ay_write( 13, ( f + time / 500 ) & 15, time );
+    sound_ay_write( 0, 0, 17 + ( time + f ) % 29, time );
+    sound_ay_write( 0, 1, 0, time );
+    sound_ay_write( 0, 6, 7, time );
+    sound_ay_write( 0, 7, 0x30, time );
+    sound_ay_write( 0, 8, 12, time );
+    sound_ay_write( 0, 9, 16, time );
+    sound_ay_write( 0, 11, 3, time );
+    sound_ay_write( 0, 13, ( f + time / 500 ) & 15, time );
   }
   if( test_sources & 8 ) {
     sound_specdrum_write( 0, ( time + f ) & 255 );
@@ -455,7 +455,7 @@ scheduler_edge( libspectrum_dword at, int type GCC_UNUSED,
 {
   CHECK( audio_position <= at );
   sound_ula( at, edge_count & 1, !( edge_count & 1 ) );
-  sound_ay_write( 8, edge_count & 15, at );
+  sound_ay_write( 0, 8, edge_count & 15, at );
   edge_count++;
   /* Tape callbacks may schedule another edge already behind CPU progress. */
   if( at == 110 ) event_add( 120, scheduler_source );

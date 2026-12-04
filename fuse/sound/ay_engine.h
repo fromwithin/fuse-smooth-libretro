@@ -13,6 +13,10 @@ void ay_engine_set_outputs( Blip_Buffer *left, Blip_Buffer *right, int stereo );
 void ay_engine_render( libspectrum_dword endpoint );
 void ay_engine_end_frame( void );
 void ay_engine_write( int reg, int val, libspectrum_dword now );
+/* TurboSound (fuse-libretro): queue a write to chip 0 (the machine's AY) or
+   chip 1 (the second TurboSound chip). */
+void ay_engine_write_chip( int chip, int reg, int val,
+                           libspectrum_dword now );
 void ay_engine_reset( void );
 
 /* Test-support accessors used by the regression tests in

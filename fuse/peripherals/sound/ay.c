@@ -51,6 +51,28 @@ static void ay_to_snapshot( libspectrum_snap *snap );
 static libspectrum_dword get_current_register( void );
 static void set_current_register( libspectrum_dword value );
 
+/* TurboSound: a second AY-3-8912 chip, selected via the classic NedoPC
+   protocol - writing a value with its top 5 bits all set (0xF8-0xFF, never
+   a valid register index since a single AY only has registers 0-15) to the
+   register-select port selects the active chip instead of a register; bit 0
+   of that value picks chip A (0) or chip B (1). Everything else (register
+   read/write, port decode) is unchanged and keeps addressing whichever chip
+   is now active. Confirmed against xpeccy's TS_NEDOPC handling. */
+int ay_turbosound_enabled = 0;
+static int ay_turbosound_active_chip = 0;
+
+static int
+current_ay_chip( void )
+{
+  return ( ay_turbosound_enabled && ay_turbosound_active_chip ) ? 1 : 0;
+}
+
+static ayinfo *
+current_ay( void )
+{
+  return current_ay_chip() ? &machine_current->ay2 : &machine_current->ay;
+}
+
 static module_info_t ay_module_info = {
 
   /* .reset = */ ay_reset,
@@ -151,6 +173,11 @@ ay_reset( int hard_reset GCC_UNUSED )
 
   ay->current_register = 0;
   memset( ay->registers, 0, sizeof( ay->registers ) );
+
+  machine_current->ay2.current_register = 0;
+  memset( machine_current->ay2.registers, 0,
+          sizeof( machine_current->ay2.registers ) );
+  ay_turbosound_active_chip = 0;
 }
 
 /* What happens when the AY register port (traditionally 0xfffd on the 128K
@@ -160,10 +187,11 @@ ay_registerport_read( libspectrum_word port GCC_UNUSED, libspectrum_byte *attach
 {
   int current;
   const libspectrum_byte port_input = 0xbf; /* always allow serial output */
+  ayinfo *ay = current_ay();
 
   *attached = 0xff;
 
-  current = machine_current->ay.current_register;
+  current = ay->current_register;
 
   /* The AY I/O ports return input directly from the port when in
      input mode; but in output mode, they return an AND between the
@@ -171,25 +199,29 @@ ay_registerport_read( libspectrum_word port GCC_UNUSED, libspectrum_byte *attach
      reading R14... */
 
   if( current == 14 ) {
-    if(machine_current->ay.registers[7] & 0x40)
-      return (port_input & machine_current->ay.registers[14]);
+    if(ay->registers[7] & 0x40)
+      return (port_input & ay->registers[14]);
     else
       return port_input;
   }
 
   /* R15 is simpler to do, as the 8912 lacks the second I/O port, and
      the input-mode input is always 0xff */
-  if( current == 15 && !( machine_current->ay.registers[7] & 0x80 ) )
+  if( current == 15 && !( ay->registers[7] & 0x80 ) )
     return 0xff;
 
   /* Otherwise return register value, appropriately masked */
-  return machine_current->ay.registers[ current ] & mask[ current ];
+  return ay->registers[ current ] & mask[ current ];
 }
 
 /* And when it's written to */
 void
 ay_registerport_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
 {
+  if( ay_turbosound_enabled && ( b & 0xf8 ) == 0xf8 ) {
+    ay_turbosound_active_chip = b & 1;
+    return;
+  }
   set_current_register( b );
 }
 
@@ -200,14 +232,19 @@ void
 ay_dataport_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
 {
   int current;
+  ayinfo *ay = current_ay();
 
-  current = machine_current->ay.current_register;
+  current = ay->current_register;
 
-  machine_current->ay.registers[ current ] = b & mask[ current ];
-  sound_ay_write( current, b, tstates );
-  if( psg_recording ) psg_write_register( current, b );
-
-  if( current == 14 ) printer_serial_write( b );
+  ay->registers[ current ] = b & mask[ current ];
+  sound_ay_write( current_ay_chip(), current, b, tstates );
+  /* The .psg recording format and the serial-out port only cover a single
+     chip; only chip A's I/O port pins are wired to anything on real
+     TurboSound hardware anyway, so chip B is excluded from both. */
+  if( current_ay_chip() == 0 ) {
+    if( psg_recording ) psg_write_register( current, b );
+    if( current == 14 ) printer_serial_write( b );
+  }
 }
 
 void
@@ -215,13 +252,38 @@ ay_state_from_snapshot( libspectrum_snap *snap )
 {
   size_t i;
 
-  ay_registerport_write( 0xfffd,
-                         libspectrum_snap_out_ay_registerport( snap ) );
+  /* Set chip A's latch directly rather than through
+     ay_registerport_write(): with TurboSound, that writes whichever chip
+     the NedoPC select currently points at, which need not be chip A. */
+  machine_current->ay.current_register =
+    libspectrum_snap_out_ay_registerport( snap ) & 0x0f;
 
   for( i = 0; i < AY_REGISTERS; i++ ) {
     machine_current->ay.registers[i] =
       libspectrum_snap_ay_registers( snap, i );
-    sound_ay_write( i, machine_current->ay.registers[i], 0 );
+    sound_ay_write( 0, i, machine_current->ay.registers[i], 0 );
+  }
+}
+
+void
+ay2_state_from_snapshot( libspectrum_snap *snap )
+{
+  size_t i;
+
+  /* The NedoPC chip-select latch is machine state, not synthesis state:
+     a state saved while chip B was selected must resume routing #BFFD
+     writes to chip B, or the first register batch after a load/rewind
+     lands on the wrong chip. */
+  ay_turbosound_active_chip =
+    libspectrum_snap_out_ay2_active_chip( snap ) & 1;
+
+  machine_current->ay2.current_register =
+    libspectrum_snap_out_ay2_registerport( snap ) & 0x0f;
+
+  for( i = 0; i < AY_REGISTERS; i++ ) {
+    machine_current->ay2.registers[i] =
+      libspectrum_snap_ay2_registers( snap, i );
+    sound_ay_write( 1, i, machine_current->ay2.registers[i], 0 );
   }
 }
 
@@ -230,6 +292,12 @@ ay_from_snapshot( libspectrum_snap *snap )
 {
   if( machine_current->capabilities & LIBSPECTRUM_MACHINE_CAPABILITY_AY ) {
     ay_state_from_snapshot( snap );
+    /* Restored unconditionally, like chip A above, regardless of whether
+       TurboSound is currently enabled: harmless if disabled (chip B's
+       registers just sit unused - see current_ay_chip()), and safe for
+       snapshots that predate this chunk (its accessors default to zero,
+       same as any other absent chunk's fields). */
+    ay2_state_from_snapshot( snap );
   }
 }
 
@@ -245,16 +313,30 @@ ay_to_snapshot( libspectrum_snap *snap )
   for( i = 0; i < AY_REGISTERS; i++ )
     libspectrum_snap_set_ay_registers( snap, i,
 				       machine_current->ay.registers[i] );
+
+  /* Written unconditionally, like chip A above - see the write side of
+     the AY2 chunk in libspectrum/szx.c for why this must not depend on
+     the (live-toggleable) ay_turbosound_enabled option. */
+  libspectrum_snap_set_turbosound_active( snap, 1 );
+  libspectrum_snap_set_out_ay2_active_chip(
+    snap, (libspectrum_byte)ay_turbosound_active_chip
+  );
+  libspectrum_snap_set_out_ay2_registerport(
+    snap, machine_current->ay2.current_register
+  );
+  for( i = 0; i < AY_REGISTERS; i++ )
+    libspectrum_snap_set_ay2_registers( snap, i,
+                                        machine_current->ay2.registers[i] );
 }
 
 static libspectrum_dword
 get_current_register( void )
 {
-  return machine_current->ay.current_register;
+  return current_ay()->current_register;
 }
 
 static void
 set_current_register( libspectrum_dword value )
 {
-  machine_current->ay.current_register = (value & 0x0f);
+  current_ay()->current_register = (value & 0x0f);
 }
