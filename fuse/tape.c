@@ -51,6 +51,7 @@
 #include "utils.h"
 #include "z80/z80.h"
 #include "z80/z80_macros.h"
+#include "spectrum.h"
 
 /* The current tape */
 libspectrum_tape *tape;
@@ -173,17 +174,22 @@ tape_register_startup( void )
 int
 tape_open( const char *filename, int autoload )
 {
+  char fingerprint[ 17 ];
   utils_file file;
   int error;
 
   error = utils_read_file( filename, &file );
   if( error ) return error;
 
+  spectrum_gamespeed_fingerprint( file.buffer, file.length, fingerprint );
+
   error = tape_read_buffer( file.buffer, file.length, LIBSPECTRUM_ID_UNKNOWN,
 			    filename, autoload );
   if( error ) { utils_close_file( &file ); return error; }
 
   utils_close_file( &file );
+
+  spectrum_gamespeed_media( fingerprint, filename, autoload, 0 );
 
   return 0;
 }
@@ -370,6 +376,8 @@ int
 tape_play( int autoplay )
 {
   if( !libspectrum_tape_present( tape ) ) return 1;
+
+  spectrum_gamespeed_tape_played();
   if( autoplay && tape_autoplay_blocked ) return 0;
   if( !autoplay ) tape_autoplay_blocked = 0;
   

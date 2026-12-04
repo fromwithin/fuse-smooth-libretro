@@ -87,6 +87,7 @@ typedef struct settings_info {
   char *drive_plus3b_type;
   char *drive_plusd1_type;
   char *drive_plusd2_type;
+   int elastic_frames;
    int embed_snapshot;
    int emulation_speed;
    int fastload;
@@ -94,6 +95,7 @@ typedef struct settings_info {
    int frame_rate;
    int full_screen;
    int fuller;
+   int game_rate;
   char *if2_file;
    int interface1;
    int interface2;

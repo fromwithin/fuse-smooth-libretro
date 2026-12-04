@@ -136,6 +136,7 @@ settings_info settings_default = {
   /* drive_plus3b_type */ (char *)NULL,
   /* drive_plusd1_type */ (char *)NULL,
   /* drive_plusd2_type */ (char *)NULL,
+  /* elastic_frames */ 0,
   /* embed_snapshot */ 1,
   /* emulation_speed */ 100,
   /* fastload */ 1,
@@ -143,6 +144,7 @@ settings_info settings_default = {
   /* frame_rate */ 1,
   /* full_screen */ 0,
   /* fuller */ 0,
+  /* game_rate */ 0,
   /* if2_file */ (char *)NULL,
   /* interface1 */ 0,
   /* interface2 */ 1,
@@ -877,6 +879,13 @@ parse_xml( xmlDocPtr doc, settings_info *settings )
         xmlFree( xmlstring );
       }
     } else
+    if( !strcmp( (const char*)node->name, "elasticframes" ) ) {
+      xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
+      if( xmlstring ) {
+        settings->elastic_frames = atoi( (char*)xmlstring );
+        xmlFree( xmlstring );
+      }
+    } else
     if( !strcmp( (const char*)node->name, "embedsnapshot" ) ) {
       xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
       if( xmlstring ) {
@@ -923,6 +932,13 @@ parse_xml( xmlDocPtr doc, settings_info *settings )
       xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
       if( xmlstring ) {
         settings->fuller = atoi( (char*)xmlstring );
+        xmlFree( xmlstring );
+      }
+    } else
+    if( !strcmp( (const char*)node->name, "forceframerate" ) ) {
+      xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
+      if( xmlstring ) {
+        settings->game_rate = atoi( (char*)xmlstring );
         xmlFree( xmlstring );
       }
     } else
@@ -2495,6 +2511,7 @@ settings_write_config( settings_info *settings )
     xmlNewTextChild( root, NULL, (const xmlChar*)"driveplusd1type", (const xmlChar*)settings->drive_plusd1_type );
   if( settings->drive_plusd2_type )
     xmlNewTextChild( root, NULL, (const xmlChar*)"driveplusd2type", (const xmlChar*)settings->drive_plusd2_type );
+  xmlNewTextChild( root, NULL, (const xmlChar*)"elasticframes", (const xmlChar*)(settings->elastic_frames ? "1" : "0") );
   xmlNewTextChild( root, NULL, (const xmlChar*)"embedsnapshot", (const xmlChar*)(settings->embed_snapshot ? "1" : "0") );
   snprintf( buffer, 80, "%d", settings->emulation_speed );
   xmlNewTextChild( root, NULL, (const xmlChar*)"speed", (const xmlChar*)buffer );
@@ -2505,6 +2522,8 @@ settings_write_config( settings_info *settings )
   xmlNewTextChild( root, NULL, (const xmlChar*)"rate", (const xmlChar*)buffer );
   xmlNewTextChild( root, NULL, (const xmlChar*)"fullscreen", (const xmlChar*)(settings->full_screen ? "1" : "0") );
   xmlNewTextChild( root, NULL, (const xmlChar*)"fuller", (const xmlChar*)(settings->fuller ? "1" : "0") );
+  snprintf( buffer, 80, "%d", settings->game_rate );
+  xmlNewTextChild( root, NULL, (const xmlChar*)"forceframerate", (const xmlChar*)buffer );
   if( settings->if2_file )
     xmlNewTextChild( root, NULL, (const xmlChar*)"if2cart", (const xmlChar*)settings->if2_file );
   xmlNewTextChild( root, NULL, (const xmlChar*)"interface1", (const xmlChar*)(settings->interface1 ? "1" : "0") );
@@ -3175,6 +3194,10 @@ settings_var( settings_info *settings, unsigned char *name, unsigned char *last,
     *val_char = &settings->drive_plusd2_type;
     return 0;
   }
+  if( n == 13 && !strncmp( (const char *)name, "elasticframes", n ) ) {
+    *val_int = &settings->elastic_frames;
+    return 0;
+  }
   if( n == 13 && !strncmp( (const char *)name, "embedsnapshot", n ) ) {
     *val_int = &settings->embed_snapshot;
     return 0;
@@ -3201,6 +3224,10 @@ settings_var( settings_info *settings, unsigned char *name, unsigned char *last,
   }
   if( n == 6 && !strncmp( (const char *)name, "fuller", n ) ) {
     *val_int = &settings->fuller;
+    return 0;
+  }
+  if( n == 14 && !strncmp( (const char *)name, "forceframerate", n ) ) {
+    *val_int = &settings->game_rate;
     return 0;
   }
   if( n == 7 && !strncmp( (const char *)name, "if2cart", n ) ) {
@@ -4263,6 +4290,9 @@ settings_write_config( settings_info *settings )
   if( settings_string_write( doc, "driveplusd2type",
                              settings->drive_plusd2_type ) )
     goto error;
+  if( settings_boolean_write( doc, "elasticframes",
+                              settings->elastic_frames ) )
+    goto error;
   if( settings_boolean_write( doc, "embedsnapshot",
                               settings->embed_snapshot ) )
     goto error;
@@ -4283,6 +4313,9 @@ settings_write_config( settings_info *settings )
     goto error;
   if( settings_boolean_write( doc, "fuller",
                               settings->fuller ) )
+    goto error;
+  if( settings_numeric_write( doc, "forceframerate",
+                              settings->game_rate ) )
     goto error;
   if( settings_string_write( doc, "if2cart",
                              settings->if2_file ) )
@@ -4963,6 +4996,8 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "drive-plus3b-type", 1, NULL, 290 },
     { "drive-plusd1-type", 1, NULL, 291 },
     { "drive-plusd2-type", 1, NULL, 292 },
+    {    "elastic-frames", 0, &(settings->elastic_frames), 1 },
+    { "no-elastic-frames", 0, &(settings->elastic_frames), 0 },
     {    "embed-snapshot", 0, &(settings->embed_snapshot), 1 },
     { "no-embed-snapshot", 0, &(settings->embed_snapshot), 0 },
     { "speed", 1, NULL, 293 },
@@ -4974,7 +5009,8 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "no-full-screen", 0, &(settings->full_screen), 0 },
     {    "fuller", 0, &(settings->fuller), 1 },
     { "no-fuller", 0, &(settings->fuller), 0 },
-    { "if2cart", 1, NULL, 295 },
+    { "force-frame-rate", 1, NULL, 295 },
+    { "if2cart", 1, NULL, 296 },
     {    "interface1", 0, &(settings->interface1), 1 },
     { "no-interface1", 0, &(settings->interface1), 0 },
     {    "interface2", 0, &(settings->interface2), 1 },
@@ -4985,67 +5021,67 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "no-kempston", 0, &(settings->joy_kempston), 0 },
     {    "joystick-prompt", 0, &(settings->joy_prompt), 1 },
     { "no-joystick-prompt", 0, &(settings->joy_prompt), 0 },
-    { "joystick-1-fire-1", 1, NULL, 296 },
-    { "joystick-1-fire-10", 1, NULL, 297 },
-    { "joystick-1-fire-11", 1, NULL, 298 },
-    { "joystick-1-fire-12", 1, NULL, 299 },
-    { "joystick-1-fire-13", 1, NULL, 300 },
-    { "joystick-1-fire-14", 1, NULL, 301 },
-    { "joystick-1-fire-15", 1, NULL, 302 },
-    { "joystick-1-fire-2", 1, NULL, 303 },
-    { "joystick-1-fire-3", 1, NULL, 304 },
-    { "joystick-1-fire-4", 1, NULL, 305 },
-    { "joystick-1-fire-5", 1, NULL, 306 },
-    { "joystick-1-fire-6", 1, NULL, 307 },
-    { "joystick-1-fire-7", 1, NULL, 308 },
-    { "joystick-1-fire-8", 1, NULL, 309 },
-    { "joystick-1-fire-9", 1, NULL, 310 },
-    { "joystick-1-output", 1, NULL, 311 },
-    { "joystick-2-fire-1", 1, NULL, 312 },
-    { "joystick-2-fire-10", 1, NULL, 313 },
-    { "joystick-2-fire-11", 1, NULL, 314 },
-    { "joystick-2-fire-12", 1, NULL, 315 },
-    { "joystick-2-fire-13", 1, NULL, 316 },
-    { "joystick-2-fire-14", 1, NULL, 317 },
-    { "joystick-2-fire-15", 1, NULL, 318 },
-    { "joystick-2-fire-2", 1, NULL, 319 },
-    { "joystick-2-fire-3", 1, NULL, 320 },
-    { "joystick-2-fire-4", 1, NULL, 321 },
-    { "joystick-2-fire-5", 1, NULL, 322 },
-    { "joystick-2-fire-6", 1, NULL, 323 },
-    { "joystick-2-fire-7", 1, NULL, 324 },
-    { "joystick-2-fire-8", 1, NULL, 325 },
-    { "joystick-2-fire-9", 1, NULL, 326 },
-    { "joystick-2-output", 1, NULL, 327 },
-    { "joystick-keyboard-down", 1, NULL, 328 },
-    { "joystick-keyboard-fire", 1, NULL, 329 },
-    { "joystick-keyboard-left", 1, NULL, 330 },
-    { "joystick-keyboard-output", 1, NULL, 331 },
-    { "joystick-keyboard-right", 1, NULL, 332 },
-    { "joystick-keyboard-up", 1, NULL, 333 },
+    { "joystick-1-fire-1", 1, NULL, 297 },
+    { "joystick-1-fire-10", 1, NULL, 298 },
+    { "joystick-1-fire-11", 1, NULL, 299 },
+    { "joystick-1-fire-12", 1, NULL, 300 },
+    { "joystick-1-fire-13", 1, NULL, 301 },
+    { "joystick-1-fire-14", 1, NULL, 302 },
+    { "joystick-1-fire-15", 1, NULL, 303 },
+    { "joystick-1-fire-2", 1, NULL, 304 },
+    { "joystick-1-fire-3", 1, NULL, 305 },
+    { "joystick-1-fire-4", 1, NULL, 306 },
+    { "joystick-1-fire-5", 1, NULL, 307 },
+    { "joystick-1-fire-6", 1, NULL, 308 },
+    { "joystick-1-fire-7", 1, NULL, 309 },
+    { "joystick-1-fire-8", 1, NULL, 310 },
+    { "joystick-1-fire-9", 1, NULL, 311 },
+    { "joystick-1-output", 1, NULL, 312 },
+    { "joystick-2-fire-1", 1, NULL, 313 },
+    { "joystick-2-fire-10", 1, NULL, 314 },
+    { "joystick-2-fire-11", 1, NULL, 315 },
+    { "joystick-2-fire-12", 1, NULL, 316 },
+    { "joystick-2-fire-13", 1, NULL, 317 },
+    { "joystick-2-fire-14", 1, NULL, 318 },
+    { "joystick-2-fire-15", 1, NULL, 319 },
+    { "joystick-2-fire-2", 1, NULL, 320 },
+    { "joystick-2-fire-3", 1, NULL, 321 },
+    { "joystick-2-fire-4", 1, NULL, 322 },
+    { "joystick-2-fire-5", 1, NULL, 323 },
+    { "joystick-2-fire-6", 1, NULL, 324 },
+    { "joystick-2-fire-7", 1, NULL, 325 },
+    { "joystick-2-fire-8", 1, NULL, 326 },
+    { "joystick-2-fire-9", 1, NULL, 327 },
+    { "joystick-2-output", 1, NULL, 328 },
+    { "joystick-keyboard-down", 1, NULL, 329 },
+    { "joystick-keyboard-fire", 1, NULL, 330 },
+    { "joystick-keyboard-left", 1, NULL, 331 },
+    { "joystick-keyboard-output", 1, NULL, 332 },
+    { "joystick-keyboard-right", 1, NULL, 333 },
+    { "joystick-keyboard-up", 1, NULL, 334 },
     {    "kempston-mouse", 0, &(settings->kempston_mouse), 1 },
     { "no-kempston-mouse", 0, &(settings->kempston_mouse), 0 },
     {    "keyboard-arrows-shifted", 0, &(settings->keyboard_arrows_shifted), 1 },
     { "no-keyboard-arrows-shifted", 0, &(settings->keyboard_arrows_shifted), 0 },
     {    "late-timings", 0, &(settings->late_timings), 1 },
     { "no-late-timings", 0, &(settings->late_timings), 0 },
-    { "microdrive-file", 1, NULL, 334 },
-    { "microdrive-2-file", 1, NULL, 335 },
-    { "microdrive-3-file", 1, NULL, 336 },
-    { "microdrive-4-file", 1, NULL, 337 },
-    { "microdrive-5-file", 1, NULL, 338 },
-    { "microdrive-6-file", 1, NULL, 339 },
-    { "microdrive-7-file", 1, NULL, 340 },
-    { "microdrive-8-file", 1, NULL, 341 },
-    { "mdr-len", 1, NULL, 342 },
+    { "microdrive-file", 1, NULL, 335 },
+    { "microdrive-2-file", 1, NULL, 336 },
+    { "microdrive-3-file", 1, NULL, 337 },
+    { "microdrive-4-file", 1, NULL, 338 },
+    { "microdrive-5-file", 1, NULL, 339 },
+    { "microdrive-6-file", 1, NULL, 340 },
+    { "microdrive-7-file", 1, NULL, 341 },
+    { "microdrive-8-file", 1, NULL, 342 },
+    { "mdr-len", 1, NULL, 343 },
     {    "mdr-random-len", 0, &(settings->mdr_random_len), 1 },
     { "no-mdr-random-len", 0, &(settings->mdr_random_len), 0 },
     {    "melodik", 0, &(settings->melodik), 1 },
     { "no-melodik", 0, &(settings->melodik), 0 },
     {    "mouse-swap-buttons", 0, &(settings->mouse_swap_buttons), 1 },
     { "no-mouse-swap-buttons", 0, &(settings->mouse_swap_buttons), 0 },
-    { "movie-compr", 1, NULL, 343 },
-    { "movie-start", 1, NULL, 344 },
+    { "movie-compr", 1, NULL, 344 },
+    { "movie-start", 1, NULL, 345 },
     {    "movie-stop-after-rzx", 0, &(settings->movie_stop_after_rzx), 1 },
     { "no-movie-stop-after-rzx", 0, &(settings->movie_stop_after_rzx), 0 },
     {    "multiface1", 0, &(settings->multiface1), 1 },
@@ -5058,104 +5094,104 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "no-multiface3", 0, &(settings->multiface3), 0 },
     {    "opus", 0, &(settings->opus), 1 },
     { "no-opus", 0, &(settings->opus), 0 },
-    { "opusdisk", 1, NULL, 345 },
-    { "phantom-typist-mode", 1, NULL, 347 },
+    { "opusdisk", 1, NULL, 346 },
+    { "phantom-typist-mode", 1, NULL, 348 },
     { "playback", 1, NULL, 'p' },
     {    "plus3-detect-speedlock", 0, &(settings->plus3_detect_speedlock), 1 },
     { "no-plus3-detect-speedlock", 0, &(settings->plus3_detect_speedlock), 0 },
-    { "plus3disk", 1, NULL, 348 },
+    { "plus3disk", 1, NULL, 349 },
     {    "plusd", 0, &(settings->plusd), 1 },
     { "no-plusd", 0, &(settings->plusd), 0 },
-    { "plusddisk", 1, NULL, 349 },
+    { "plusddisk", 1, NULL, 350 },
     {    "printer", 0, &(settings->printer), 1 },
     { "no-printer", 0, &(settings->printer), 0 },
-    { "graphicsfile", 1, NULL, 350 },
-    { "textfile", 1, NULL, 351 },
+    { "graphicsfile", 1, NULL, 351 },
+    { "textfile", 1, NULL, 352 },
     {    "raw-s-net", 0, &(settings->raw_s_net), 1 },
     { "no-raw-s-net", 0, &(settings->raw_s_net), 0 },
     { "record", 1, NULL, 'r' },
     {    "recreated-spectrum", 0, &(settings->recreated_spectrum), 1 },
     { "no-recreated-spectrum", 0, &(settings->recreated_spectrum), 0 },
-    { "rom-128-0", 1, NULL, 353 },
-    { "rom-128-1", 1, NULL, 354 },
-    { "rom-16", 1, NULL, 355 },
-    { "rom-48", 1, NULL, 356 },
-    { "rom-beta128", 1, NULL, 357 },
-    { "rom-didaktik80", 1, NULL, 358 },
-    { "rom-disciple", 1, NULL, 359 },
-    { "rom-interface-1", 1, NULL, 360 },
-    { "rom-multiface1", 1, NULL, 361 },
-    { "rom-multiface128", 1, NULL, 362 },
-    { "rom-multiface3", 1, NULL, 363 },
-    { "rom-opus", 1, NULL, 364 },
-    { "rom-pentagon1024-0", 1, NULL, 365 },
-    { "rom-pentagon1024-1", 1, NULL, 366 },
-    { "rom-pentagon1024-2", 1, NULL, 367 },
-    { "rom-pentagon1024-3", 1, NULL, 368 },
-    { "rom-pentagon512-0", 1, NULL, 369 },
-    { "rom-pentagon512-1", 1, NULL, 370 },
-    { "rom-pentagon512-2", 1, NULL, 371 },
-    { "rom-pentagon512-3", 1, NULL, 372 },
-    { "rom-pentagon-0", 1, NULL, 373 },
-    { "rom-pentagon-1", 1, NULL, 374 },
-    { "rom-pentagon-2", 1, NULL, 375 },
-    { "rom-plus2-0", 1, NULL, 376 },
-    { "rom-plus2-1", 1, NULL, 377 },
-    { "rom-plus2a-0", 1, NULL, 378 },
-    { "rom-plus2a-1", 1, NULL, 379 },
-    { "rom-plus2a-2", 1, NULL, 380 },
-    { "rom-plus2a-3", 1, NULL, 381 },
-    { "rom-plus3-0", 1, NULL, 382 },
-    { "rom-plus3-1", 1, NULL, 383 },
-    { "rom-plus3-2", 1, NULL, 384 },
-    { "rom-plus3-3", 1, NULL, 385 },
-    { "rom-plus3e-0", 1, NULL, 386 },
-    { "rom-plus3e-1", 1, NULL, 387 },
-    { "rom-plus3e-2", 1, NULL, 388 },
-    { "rom-plus3e-3", 1, NULL, 389 },
-    { "rom-plusd", 1, NULL, 390 },
-    { "rom-scorpion-0", 1, NULL, 391 },
-    { "rom-scorpion-1", 1, NULL, 392 },
-    { "rom-scorpion-2", 1, NULL, 393 },
-    { "rom-scorpion-3", 1, NULL, 394 },
-    { "rom-sp0256", 1, NULL, 395 },
-    { "rom-spec-se-0", 1, NULL, 396 },
-    { "rom-spec-se-1", 1, NULL, 397 },
-    { "rom-speccyboot", 1, NULL, 398 },
-    { "rom-tc2048", 1, NULL, 399 },
-    { "rom-tc2068-0", 1, NULL, 400 },
-    { "rom-tc2068-1", 1, NULL, 401 },
-    { "rom-ts2068-0", 1, NULL, 402 },
-    { "rom-ts2068-1", 1, NULL, 403 },
-    { "rom-ttx2000s", 1, NULL, 404 },
-    { "rom-usource", 1, NULL, 405 },
-    { "rom-uspeech", 1, NULL, 406 },
+    { "rom-128-0", 1, NULL, 354 },
+    { "rom-128-1", 1, NULL, 355 },
+    { "rom-16", 1, NULL, 356 },
+    { "rom-48", 1, NULL, 357 },
+    { "rom-beta128", 1, NULL, 358 },
+    { "rom-didaktik80", 1, NULL, 359 },
+    { "rom-disciple", 1, NULL, 360 },
+    { "rom-interface-1", 1, NULL, 361 },
+    { "rom-multiface1", 1, NULL, 362 },
+    { "rom-multiface128", 1, NULL, 363 },
+    { "rom-multiface3", 1, NULL, 364 },
+    { "rom-opus", 1, NULL, 365 },
+    { "rom-pentagon1024-0", 1, NULL, 366 },
+    { "rom-pentagon1024-1", 1, NULL, 367 },
+    { "rom-pentagon1024-2", 1, NULL, 368 },
+    { "rom-pentagon1024-3", 1, NULL, 369 },
+    { "rom-pentagon512-0", 1, NULL, 370 },
+    { "rom-pentagon512-1", 1, NULL, 371 },
+    { "rom-pentagon512-2", 1, NULL, 372 },
+    { "rom-pentagon512-3", 1, NULL, 373 },
+    { "rom-pentagon-0", 1, NULL, 374 },
+    { "rom-pentagon-1", 1, NULL, 375 },
+    { "rom-pentagon-2", 1, NULL, 376 },
+    { "rom-plus2-0", 1, NULL, 377 },
+    { "rom-plus2-1", 1, NULL, 378 },
+    { "rom-plus2a-0", 1, NULL, 379 },
+    { "rom-plus2a-1", 1, NULL, 380 },
+    { "rom-plus2a-2", 1, NULL, 381 },
+    { "rom-plus2a-3", 1, NULL, 382 },
+    { "rom-plus3-0", 1, NULL, 383 },
+    { "rom-plus3-1", 1, NULL, 384 },
+    { "rom-plus3-2", 1, NULL, 385 },
+    { "rom-plus3-3", 1, NULL, 386 },
+    { "rom-plus3e-0", 1, NULL, 387 },
+    { "rom-plus3e-1", 1, NULL, 388 },
+    { "rom-plus3e-2", 1, NULL, 389 },
+    { "rom-plus3e-3", 1, NULL, 390 },
+    { "rom-plusd", 1, NULL, 391 },
+    { "rom-scorpion-0", 1, NULL, 392 },
+    { "rom-scorpion-1", 1, NULL, 393 },
+    { "rom-scorpion-2", 1, NULL, 394 },
+    { "rom-scorpion-3", 1, NULL, 395 },
+    { "rom-sp0256", 1, NULL, 396 },
+    { "rom-spec-se-0", 1, NULL, 397 },
+    { "rom-spec-se-1", 1, NULL, 398 },
+    { "rom-speccyboot", 1, NULL, 399 },
+    { "rom-tc2048", 1, NULL, 400 },
+    { "rom-tc2068-0", 1, NULL, 401 },
+    { "rom-tc2068-1", 1, NULL, 402 },
+    { "rom-ts2068-0", 1, NULL, 403 },
+    { "rom-ts2068-1", 1, NULL, 404 },
+    { "rom-ttx2000s", 1, NULL, 405 },
+    { "rom-usource", 1, NULL, 406 },
+    { "rom-uspeech", 1, NULL, 407 },
     {    "rs232-handshake", 0, &(settings->rs232_handshake), 1 },
     { "no-rs232-handshake", 0, &(settings->rs232_handshake), 0 },
-    { "rs232-rx", 1, NULL, 407 },
-    { "rs232-tx", 1, NULL, 408 },
+    { "rs232-rx", 1, NULL, 408 },
+    { "rs232-tx", 1, NULL, 409 },
     {    "rzx-autosaves", 0, &(settings->rzx_autosaves), 1 },
     { "no-rzx-autosaves", 0, &(settings->rzx_autosaves), 0 },
     {    "compress-rzx", 0, &(settings->rzx_compression), 1 },
     { "no-compress-rzx", 0, &(settings->rzx_compression), 0 },
     {    "simpleide", 0, &(settings->simpleide_active), 1 },
     { "no-simpleide", 0, &(settings->simpleide_active), 0 },
-    { "simpleide-masterfile", 1, NULL, 409 },
-    { "simpleide-slavefile", 1, NULL, 410 },
+    { "simpleide-masterfile", 1, NULL, 410 },
+    { "simpleide-slavefile", 1, NULL, 411 },
     {    "slt", 0, &(settings->slt_traps), 1 },
     { "no-slt", 0, &(settings->slt_traps), 0 },
     { "snapshot", 1, NULL, 's' },
-    { "snet", 1, NULL, 412 },
+    { "snet", 1, NULL, 413 },
     {    "sound", 0, &(settings->sound), 1 },
     { "no-sound", 0, &(settings->sound), 0 },
     { "sound-device", 1, NULL, 'd' },
     { "sound-freq", 1, NULL, 'f' },
     {    "loading-sound", 0, &(settings->sound_load), 1 },
     { "no-loading-sound", 0, &(settings->sound_load), 0 },
-    { "speaker-type", 1, NULL, 414 },
+    { "speaker-type", 1, NULL, 415 },
     {    "speccyboot", 0, &(settings->speccyboot), 1 },
     { "no-speccyboot", 0, &(settings->speccyboot), 0 },
-    { "speccyboot-tap", 1, NULL, 415 },
+    { "speccyboot-tap", 1, NULL, 416 },
     {    "specdrum", 0, &(settings->specdrum), 1 },
     { "no-specdrum", 0, &(settings->specdrum), 0 },
     {    "spectranet", 0, &(settings->spectranet), 1 },
@@ -5166,18 +5202,18 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "graphics-filter", 1, NULL, 'g' },
     {    "statusbar", 0, &(settings->statusbar), 1 },
     { "no-statusbar", 0, &(settings->statusbar), 0 },
-    { "separation", 1, NULL, 416 },
+    { "separation", 1, NULL, 417 },
     { "tape", 1, NULL, 't' },
     {    "traps", 0, &(settings->tape_traps), 1 },
     { "no-traps", 0, &(settings->tape_traps), 0 },
-    { "teletext-addr-1", 1, NULL, 418 },
-    { "teletext-addr-2", 1, NULL, 419 },
-    { "teletext-addr-3", 1, NULL, 420 },
-    { "teletext-addr-4", 1, NULL, 421 },
-    { "teletext-port-1", 1, NULL, 422 },
-    { "teletext-port-2", 1, NULL, 423 },
-    { "teletext-port-3", 1, NULL, 424 },
-    { "teletext-port-4", 1, NULL, 425 },
+    { "teletext-addr-1", 1, NULL, 419 },
+    { "teletext-addr-2", 1, NULL, 420 },
+    { "teletext-addr-3", 1, NULL, 421 },
+    { "teletext-addr-4", 1, NULL, 422 },
+    { "teletext-port-1", 1, NULL, 423 },
+    { "teletext-port-2", 1, NULL, 424 },
+    { "teletext-port-3", 1, NULL, 425 },
+    { "teletext-port-4", 1, NULL, 426 },
     {    "ttx2000s", 0, &(settings->ttx2000s), 1 },
     { "no-ttx2000s", 0, &(settings->ttx2000s), 0 },
     {    "unittests", 0, &(settings->unittests), 1 },
@@ -5186,31 +5222,31 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "no-usource", 0, &(settings->usource), 0 },
     {    "uspeech", 0, &(settings->uspeech), 1 },
     { "no-uspeech", 0, &(settings->uspeech), 0 },
-    { "volume-ay", 1, NULL, 426 },
-    { "volume-beeper", 1, NULL, 427 },
-    { "volume-covox", 1, NULL, 428 },
-    { "volume-specdrum", 1, NULL, 429 },
-    { "volume-uspeech", 1, NULL, 430 },
+    { "volume-ay", 1, NULL, 427 },
+    { "volume-beeper", 1, NULL, 428 },
+    { "volume-covox", 1, NULL, 429 },
+    { "volume-specdrum", 1, NULL, 430 },
+    { "volume-uspeech", 1, NULL, 431 },
     {    "writable-roms", 0, &(settings->writable_roms), 1 },
     { "no-writable-roms", 0, &(settings->writable_roms), 0 },
     {    "cmos-z80", 0, &(settings->z80_is_cmos), 1 },
     { "no-cmos-z80", 0, &(settings->z80_is_cmos), 0 },
     {    "zxatasp", 0, &(settings->zxatasp_active), 1 },
     { "no-zxatasp", 0, &(settings->zxatasp_active), 0 },
-    { "zxatasp-masterfile", 1, NULL, 431 },
-    { "zxatasp-slavefile", 1, NULL, 432 },
+    { "zxatasp-masterfile", 1, NULL, 432 },
+    { "zxatasp-slavefile", 1, NULL, 433 },
     {    "zxatasp-upload", 0, &(settings->zxatasp_upload), 1 },
     { "no-zxatasp-upload", 0, &(settings->zxatasp_upload), 0 },
     {    "zxatasp-write-protect", 0, &(settings->zxatasp_wp), 1 },
     { "no-zxatasp-write-protect", 0, &(settings->zxatasp_wp), 0 },
     {    "zxcf", 0, &(settings->zxcf_active), 1 },
     { "no-zxcf", 0, &(settings->zxcf_active), 0 },
-    { "zxcf-cffile", 1, NULL, 433 },
+    { "zxcf-cffile", 1, NULL, 434 },
     {    "zxcf-upload", 0, &(settings->zxcf_upload), 1 },
     { "no-zxcf-upload", 0, &(settings->zxcf_upload), 0 },
     {    "zxmmc", 0, &(settings->zxmmc_enabled), 1 },
     { "no-zxmmc", 0, &(settings->zxmmc_enabled), 0 },
-    { "zxmmc-file", 1, NULL, 434 },
+    { "zxmmc-file", 1, NULL, 435 },
     {    "zxprinter", 0, &(settings->zxprinter), 1 },
     { "no-zxprinter", 0, &(settings->zxprinter), 0 },
 #line 773"./settings.pl"
@@ -5293,149 +5329,150 @@ settings_command_line( settings_info *settings, int *first_arg,
     case 293: settings->emulation_speed = atoi( optarg ); break;
     case 'v': settings->fb_mode = atoi( optarg ); break;
     case 294: settings->frame_rate = atoi( optarg ); break;
-    case 295: settings_set_string( &settings->if2_file, optarg ); break;
-    case 296: settings->joystick_1_fire_1 = atoi( optarg ); break;
-    case 297: settings->joystick_1_fire_10 = atoi( optarg ); break;
-    case 298: settings->joystick_1_fire_11 = atoi( optarg ); break;
-    case 299: settings->joystick_1_fire_12 = atoi( optarg ); break;
-    case 300: settings->joystick_1_fire_13 = atoi( optarg ); break;
-    case 301: settings->joystick_1_fire_14 = atoi( optarg ); break;
-    case 302: settings->joystick_1_fire_15 = atoi( optarg ); break;
-    case 303: settings->joystick_1_fire_2 = atoi( optarg ); break;
-    case 304: settings->joystick_1_fire_3 = atoi( optarg ); break;
-    case 305: settings->joystick_1_fire_4 = atoi( optarg ); break;
-    case 306: settings->joystick_1_fire_5 = atoi( optarg ); break;
-    case 307: settings->joystick_1_fire_6 = atoi( optarg ); break;
-    case 308: settings->joystick_1_fire_7 = atoi( optarg ); break;
-    case 309: settings->joystick_1_fire_8 = atoi( optarg ); break;
-    case 310: settings->joystick_1_fire_9 = atoi( optarg ); break;
-    case 311: settings->joystick_1_output = atoi( optarg ); break;
-    case 312: settings->joystick_2_fire_1 = atoi( optarg ); break;
-    case 313: settings->joystick_2_fire_10 = atoi( optarg ); break;
-    case 314: settings->joystick_2_fire_11 = atoi( optarg ); break;
-    case 315: settings->joystick_2_fire_12 = atoi( optarg ); break;
-    case 316: settings->joystick_2_fire_13 = atoi( optarg ); break;
-    case 317: settings->joystick_2_fire_14 = atoi( optarg ); break;
-    case 318: settings->joystick_2_fire_15 = atoi( optarg ); break;
-    case 319: settings->joystick_2_fire_2 = atoi( optarg ); break;
-    case 320: settings->joystick_2_fire_3 = atoi( optarg ); break;
-    case 321: settings->joystick_2_fire_4 = atoi( optarg ); break;
-    case 322: settings->joystick_2_fire_5 = atoi( optarg ); break;
-    case 323: settings->joystick_2_fire_6 = atoi( optarg ); break;
-    case 324: settings->joystick_2_fire_7 = atoi( optarg ); break;
-    case 325: settings->joystick_2_fire_8 = atoi( optarg ); break;
-    case 326: settings->joystick_2_fire_9 = atoi( optarg ); break;
-    case 327: settings->joystick_2_output = atoi( optarg ); break;
-    case 328: settings->joystick_keyboard_down = atoi( optarg ); break;
-    case 329: settings->joystick_keyboard_fire = atoi( optarg ); break;
-    case 330: settings->joystick_keyboard_left = atoi( optarg ); break;
-    case 331: settings->joystick_keyboard_output = atoi( optarg ); break;
-    case 332: settings->joystick_keyboard_right = atoi( optarg ); break;
-    case 333: settings->joystick_keyboard_up = atoi( optarg ); break;
-    case 334: settings_set_string( &settings->mdr_file, optarg ); break;
-    case 335: settings_set_string( &settings->mdr_file2, optarg ); break;
-    case 336: settings_set_string( &settings->mdr_file3, optarg ); break;
-    case 337: settings_set_string( &settings->mdr_file4, optarg ); break;
-    case 338: settings_set_string( &settings->mdr_file5, optarg ); break;
-    case 339: settings_set_string( &settings->mdr_file6, optarg ); break;
-    case 340: settings_set_string( &settings->mdr_file7, optarg ); break;
-    case 341: settings_set_string( &settings->mdr_file8, optarg ); break;
-    case 342: settings->mdr_len = atoi( optarg ); break;
-    case 343: settings_set_string( &settings->movie_compr, optarg ); break;
-    case 344: settings_set_string( &settings->movie_start, optarg ); break;
-    case 345: settings_set_string( &settings->opusdisk_file, optarg ); break;
-    case 347: settings_set_string( &settings->phantom_typist_mode, optarg ); break;
+    case 295: settings->game_rate = atoi( optarg ); break;
+    case 296: settings_set_string( &settings->if2_file, optarg ); break;
+    case 297: settings->joystick_1_fire_1 = atoi( optarg ); break;
+    case 298: settings->joystick_1_fire_10 = atoi( optarg ); break;
+    case 299: settings->joystick_1_fire_11 = atoi( optarg ); break;
+    case 300: settings->joystick_1_fire_12 = atoi( optarg ); break;
+    case 301: settings->joystick_1_fire_13 = atoi( optarg ); break;
+    case 302: settings->joystick_1_fire_14 = atoi( optarg ); break;
+    case 303: settings->joystick_1_fire_15 = atoi( optarg ); break;
+    case 304: settings->joystick_1_fire_2 = atoi( optarg ); break;
+    case 305: settings->joystick_1_fire_3 = atoi( optarg ); break;
+    case 306: settings->joystick_1_fire_4 = atoi( optarg ); break;
+    case 307: settings->joystick_1_fire_5 = atoi( optarg ); break;
+    case 308: settings->joystick_1_fire_6 = atoi( optarg ); break;
+    case 309: settings->joystick_1_fire_7 = atoi( optarg ); break;
+    case 310: settings->joystick_1_fire_8 = atoi( optarg ); break;
+    case 311: settings->joystick_1_fire_9 = atoi( optarg ); break;
+    case 312: settings->joystick_1_output = atoi( optarg ); break;
+    case 313: settings->joystick_2_fire_1 = atoi( optarg ); break;
+    case 314: settings->joystick_2_fire_10 = atoi( optarg ); break;
+    case 315: settings->joystick_2_fire_11 = atoi( optarg ); break;
+    case 316: settings->joystick_2_fire_12 = atoi( optarg ); break;
+    case 317: settings->joystick_2_fire_13 = atoi( optarg ); break;
+    case 318: settings->joystick_2_fire_14 = atoi( optarg ); break;
+    case 319: settings->joystick_2_fire_15 = atoi( optarg ); break;
+    case 320: settings->joystick_2_fire_2 = atoi( optarg ); break;
+    case 321: settings->joystick_2_fire_3 = atoi( optarg ); break;
+    case 322: settings->joystick_2_fire_4 = atoi( optarg ); break;
+    case 323: settings->joystick_2_fire_5 = atoi( optarg ); break;
+    case 324: settings->joystick_2_fire_6 = atoi( optarg ); break;
+    case 325: settings->joystick_2_fire_7 = atoi( optarg ); break;
+    case 326: settings->joystick_2_fire_8 = atoi( optarg ); break;
+    case 327: settings->joystick_2_fire_9 = atoi( optarg ); break;
+    case 328: settings->joystick_2_output = atoi( optarg ); break;
+    case 329: settings->joystick_keyboard_down = atoi( optarg ); break;
+    case 330: settings->joystick_keyboard_fire = atoi( optarg ); break;
+    case 331: settings->joystick_keyboard_left = atoi( optarg ); break;
+    case 332: settings->joystick_keyboard_output = atoi( optarg ); break;
+    case 333: settings->joystick_keyboard_right = atoi( optarg ); break;
+    case 334: settings->joystick_keyboard_up = atoi( optarg ); break;
+    case 335: settings_set_string( &settings->mdr_file, optarg ); break;
+    case 336: settings_set_string( &settings->mdr_file2, optarg ); break;
+    case 337: settings_set_string( &settings->mdr_file3, optarg ); break;
+    case 338: settings_set_string( &settings->mdr_file4, optarg ); break;
+    case 339: settings_set_string( &settings->mdr_file5, optarg ); break;
+    case 340: settings_set_string( &settings->mdr_file6, optarg ); break;
+    case 341: settings_set_string( &settings->mdr_file7, optarg ); break;
+    case 342: settings_set_string( &settings->mdr_file8, optarg ); break;
+    case 343: settings->mdr_len = atoi( optarg ); break;
+    case 344: settings_set_string( &settings->movie_compr, optarg ); break;
+    case 345: settings_set_string( &settings->movie_start, optarg ); break;
+    case 346: settings_set_string( &settings->opusdisk_file, optarg ); break;
+    case 348: settings_set_string( &settings->phantom_typist_mode, optarg ); break;
     case 'p': settings_set_string( &settings->playback_file, optarg ); break;
-    case 348: settings_set_string( &settings->plus3disk_file, optarg ); break;
-    case 349: settings_set_string( &settings->plusddisk_file, optarg ); break;
-    case 350: settings_set_string( &settings->printer_graphics_filename, optarg ); break;
-    case 351: settings_set_string( &settings->printer_text_filename, optarg ); break;
+    case 349: settings_set_string( &settings->plus3disk_file, optarg ); break;
+    case 350: settings_set_string( &settings->plusddisk_file, optarg ); break;
+    case 351: settings_set_string( &settings->printer_graphics_filename, optarg ); break;
+    case 352: settings_set_string( &settings->printer_text_filename, optarg ); break;
     case 'r': settings_set_string( &settings->record_file, optarg ); break;
-    case 353: settings_set_string( &settings->rom_128_0, optarg ); break;
-    case 354: settings_set_string( &settings->rom_128_1, optarg ); break;
-    case 355: settings_set_string( &settings->rom_16, optarg ); break;
-    case 356: settings_set_string( &settings->rom_48, optarg ); break;
-    case 357: settings_set_string( &settings->rom_beta128, optarg ); break;
-    case 358: settings_set_string( &settings->rom_didaktik80, optarg ); break;
-    case 359: settings_set_string( &settings->rom_disciple, optarg ); break;
-    case 360: settings_set_string( &settings->rom_interface_1, optarg ); break;
-    case 361: settings_set_string( &settings->rom_multiface1, optarg ); break;
-    case 362: settings_set_string( &settings->rom_multiface128, optarg ); break;
-    case 363: settings_set_string( &settings->rom_multiface3, optarg ); break;
-    case 364: settings_set_string( &settings->rom_opus, optarg ); break;
-    case 365: settings_set_string( &settings->rom_pentagon1024_0, optarg ); break;
-    case 366: settings_set_string( &settings->rom_pentagon1024_1, optarg ); break;
-    case 367: settings_set_string( &settings->rom_pentagon1024_2, optarg ); break;
-    case 368: settings_set_string( &settings->rom_pentagon1024_3, optarg ); break;
-    case 369: settings_set_string( &settings->rom_pentagon512_0, optarg ); break;
-    case 370: settings_set_string( &settings->rom_pentagon512_1, optarg ); break;
-    case 371: settings_set_string( &settings->rom_pentagon512_2, optarg ); break;
-    case 372: settings_set_string( &settings->rom_pentagon512_3, optarg ); break;
-    case 373: settings_set_string( &settings->rom_pentagon_0, optarg ); break;
-    case 374: settings_set_string( &settings->rom_pentagon_1, optarg ); break;
-    case 375: settings_set_string( &settings->rom_pentagon_2, optarg ); break;
-    case 376: settings_set_string( &settings->rom_plus2_0, optarg ); break;
-    case 377: settings_set_string( &settings->rom_plus2_1, optarg ); break;
-    case 378: settings_set_string( &settings->rom_plus2a_0, optarg ); break;
-    case 379: settings_set_string( &settings->rom_plus2a_1, optarg ); break;
-    case 380: settings_set_string( &settings->rom_plus2a_2, optarg ); break;
-    case 381: settings_set_string( &settings->rom_plus2a_3, optarg ); break;
-    case 382: settings_set_string( &settings->rom_plus3_0, optarg ); break;
-    case 383: settings_set_string( &settings->rom_plus3_1, optarg ); break;
-    case 384: settings_set_string( &settings->rom_plus3_2, optarg ); break;
-    case 385: settings_set_string( &settings->rom_plus3_3, optarg ); break;
-    case 386: settings_set_string( &settings->rom_plus3e_0, optarg ); break;
-    case 387: settings_set_string( &settings->rom_plus3e_1, optarg ); break;
-    case 388: settings_set_string( &settings->rom_plus3e_2, optarg ); break;
-    case 389: settings_set_string( &settings->rom_plus3e_3, optarg ); break;
-    case 390: settings_set_string( &settings->rom_plusd, optarg ); break;
-    case 391: settings_set_string( &settings->rom_scorpion_0, optarg ); break;
-    case 392: settings_set_string( &settings->rom_scorpion_1, optarg ); break;
-    case 393: settings_set_string( &settings->rom_scorpion_2, optarg ); break;
-    case 394: settings_set_string( &settings->rom_scorpion_3, optarg ); break;
-    case 395: settings_set_string( &settings->rom_sp0256, optarg ); break;
-    case 396: settings_set_string( &settings->rom_spec_se_0, optarg ); break;
-    case 397: settings_set_string( &settings->rom_spec_se_1, optarg ); break;
-    case 398: settings_set_string( &settings->rom_speccyboot, optarg ); break;
-    case 399: settings_set_string( &settings->rom_tc2048, optarg ); break;
-    case 400: settings_set_string( &settings->rom_tc2068_0, optarg ); break;
-    case 401: settings_set_string( &settings->rom_tc2068_1, optarg ); break;
-    case 402: settings_set_string( &settings->rom_ts2068_0, optarg ); break;
-    case 403: settings_set_string( &settings->rom_ts2068_1, optarg ); break;
-    case 404: settings_set_string( &settings->rom_ttx2000s, optarg ); break;
-    case 405: settings_set_string( &settings->rom_usource, optarg ); break;
-    case 406: settings_set_string( &settings->rom_uspeech, optarg ); break;
-    case 407: settings_set_string( &settings->rs232_rx, optarg ); break;
-    case 408: settings_set_string( &settings->rs232_tx, optarg ); break;
-    case 409: settings_set_string( &settings->simpleide_master_file, optarg ); break;
-    case 410: settings_set_string( &settings->simpleide_slave_file, optarg ); break;
+    case 354: settings_set_string( &settings->rom_128_0, optarg ); break;
+    case 355: settings_set_string( &settings->rom_128_1, optarg ); break;
+    case 356: settings_set_string( &settings->rom_16, optarg ); break;
+    case 357: settings_set_string( &settings->rom_48, optarg ); break;
+    case 358: settings_set_string( &settings->rom_beta128, optarg ); break;
+    case 359: settings_set_string( &settings->rom_didaktik80, optarg ); break;
+    case 360: settings_set_string( &settings->rom_disciple, optarg ); break;
+    case 361: settings_set_string( &settings->rom_interface_1, optarg ); break;
+    case 362: settings_set_string( &settings->rom_multiface1, optarg ); break;
+    case 363: settings_set_string( &settings->rom_multiface128, optarg ); break;
+    case 364: settings_set_string( &settings->rom_multiface3, optarg ); break;
+    case 365: settings_set_string( &settings->rom_opus, optarg ); break;
+    case 366: settings_set_string( &settings->rom_pentagon1024_0, optarg ); break;
+    case 367: settings_set_string( &settings->rom_pentagon1024_1, optarg ); break;
+    case 368: settings_set_string( &settings->rom_pentagon1024_2, optarg ); break;
+    case 369: settings_set_string( &settings->rom_pentagon1024_3, optarg ); break;
+    case 370: settings_set_string( &settings->rom_pentagon512_0, optarg ); break;
+    case 371: settings_set_string( &settings->rom_pentagon512_1, optarg ); break;
+    case 372: settings_set_string( &settings->rom_pentagon512_2, optarg ); break;
+    case 373: settings_set_string( &settings->rom_pentagon512_3, optarg ); break;
+    case 374: settings_set_string( &settings->rom_pentagon_0, optarg ); break;
+    case 375: settings_set_string( &settings->rom_pentagon_1, optarg ); break;
+    case 376: settings_set_string( &settings->rom_pentagon_2, optarg ); break;
+    case 377: settings_set_string( &settings->rom_plus2_0, optarg ); break;
+    case 378: settings_set_string( &settings->rom_plus2_1, optarg ); break;
+    case 379: settings_set_string( &settings->rom_plus2a_0, optarg ); break;
+    case 380: settings_set_string( &settings->rom_plus2a_1, optarg ); break;
+    case 381: settings_set_string( &settings->rom_plus2a_2, optarg ); break;
+    case 382: settings_set_string( &settings->rom_plus2a_3, optarg ); break;
+    case 383: settings_set_string( &settings->rom_plus3_0, optarg ); break;
+    case 384: settings_set_string( &settings->rom_plus3_1, optarg ); break;
+    case 385: settings_set_string( &settings->rom_plus3_2, optarg ); break;
+    case 386: settings_set_string( &settings->rom_plus3_3, optarg ); break;
+    case 387: settings_set_string( &settings->rom_plus3e_0, optarg ); break;
+    case 388: settings_set_string( &settings->rom_plus3e_1, optarg ); break;
+    case 389: settings_set_string( &settings->rom_plus3e_2, optarg ); break;
+    case 390: settings_set_string( &settings->rom_plus3e_3, optarg ); break;
+    case 391: settings_set_string( &settings->rom_plusd, optarg ); break;
+    case 392: settings_set_string( &settings->rom_scorpion_0, optarg ); break;
+    case 393: settings_set_string( &settings->rom_scorpion_1, optarg ); break;
+    case 394: settings_set_string( &settings->rom_scorpion_2, optarg ); break;
+    case 395: settings_set_string( &settings->rom_scorpion_3, optarg ); break;
+    case 396: settings_set_string( &settings->rom_sp0256, optarg ); break;
+    case 397: settings_set_string( &settings->rom_spec_se_0, optarg ); break;
+    case 398: settings_set_string( &settings->rom_spec_se_1, optarg ); break;
+    case 399: settings_set_string( &settings->rom_speccyboot, optarg ); break;
+    case 400: settings_set_string( &settings->rom_tc2048, optarg ); break;
+    case 401: settings_set_string( &settings->rom_tc2068_0, optarg ); break;
+    case 402: settings_set_string( &settings->rom_tc2068_1, optarg ); break;
+    case 403: settings_set_string( &settings->rom_ts2068_0, optarg ); break;
+    case 404: settings_set_string( &settings->rom_ts2068_1, optarg ); break;
+    case 405: settings_set_string( &settings->rom_ttx2000s, optarg ); break;
+    case 406: settings_set_string( &settings->rom_usource, optarg ); break;
+    case 407: settings_set_string( &settings->rom_uspeech, optarg ); break;
+    case 408: settings_set_string( &settings->rs232_rx, optarg ); break;
+    case 409: settings_set_string( &settings->rs232_tx, optarg ); break;
+    case 410: settings_set_string( &settings->simpleide_master_file, optarg ); break;
+    case 411: settings_set_string( &settings->simpleide_slave_file, optarg ); break;
     case 's': settings_set_string( &settings->snapshot, optarg ); break;
-    case 412: settings_set_string( &settings->snet, optarg ); break;
+    case 413: settings_set_string( &settings->snet, optarg ); break;
     case 'd': settings_set_string( &settings->sound_device, optarg ); break;
     case 'f': settings->sound_freq = atoi( optarg ); break;
-    case 414: settings_set_string( &settings->speaker_type, optarg ); break;
-    case 415: settings_set_string( &settings->speccyboot_tap, optarg ); break;
+    case 415: settings_set_string( &settings->speaker_type, optarg ); break;
+    case 416: settings_set_string( &settings->speccyboot_tap, optarg ); break;
     case 'm': settings_set_string( &settings->start_machine, optarg ); break;
     case 'g': settings_set_string( &settings->start_scaler_mode, optarg ); break;
-    case 416: settings_set_string( &settings->stereo_ay, optarg ); break;
+    case 417: settings_set_string( &settings->stereo_ay, optarg ); break;
     case 't': settings_set_string( &settings->tape_file, optarg ); break;
-    case 418: settings_set_string( &settings->teletext_addr_1, optarg ); break;
-    case 419: settings_set_string( &settings->teletext_addr_2, optarg ); break;
-    case 420: settings_set_string( &settings->teletext_addr_3, optarg ); break;
-    case 421: settings_set_string( &settings->teletext_addr_4, optarg ); break;
-    case 422: settings->teletext_port_1 = atoi( optarg ); break;
-    case 423: settings->teletext_port_2 = atoi( optarg ); break;
-    case 424: settings->teletext_port_3 = atoi( optarg ); break;
-    case 425: settings->teletext_port_4 = atoi( optarg ); break;
-    case 426: settings->volume_ay = atoi( optarg ); break;
-    case 427: settings->volume_beeper = atoi( optarg ); break;
-    case 428: settings->volume_covox = atoi( optarg ); break;
-    case 429: settings->volume_specdrum = atoi( optarg ); break;
-    case 430: settings->volume_uspeech = atoi( optarg ); break;
-    case 431: settings_set_string( &settings->zxatasp_master_file, optarg ); break;
-    case 432: settings_set_string( &settings->zxatasp_slave_file, optarg ); break;
-    case 433: settings_set_string( &settings->zxcf_pri_file, optarg ); break;
-    case 434: settings_set_string( &settings->zxmmc_file, optarg ); break;
+    case 419: settings_set_string( &settings->teletext_addr_1, optarg ); break;
+    case 420: settings_set_string( &settings->teletext_addr_2, optarg ); break;
+    case 421: settings_set_string( &settings->teletext_addr_3, optarg ); break;
+    case 422: settings_set_string( &settings->teletext_addr_4, optarg ); break;
+    case 423: settings->teletext_port_1 = atoi( optarg ); break;
+    case 424: settings->teletext_port_2 = atoi( optarg ); break;
+    case 425: settings->teletext_port_3 = atoi( optarg ); break;
+    case 426: settings->teletext_port_4 = atoi( optarg ); break;
+    case 427: settings->volume_ay = atoi( optarg ); break;
+    case 428: settings->volume_beeper = atoi( optarg ); break;
+    case 429: settings->volume_covox = atoi( optarg ); break;
+    case 430: settings->volume_specdrum = atoi( optarg ); break;
+    case 431: settings->volume_uspeech = atoi( optarg ); break;
+    case 432: settings_set_string( &settings->zxatasp_master_file, optarg ); break;
+    case 433: settings_set_string( &settings->zxatasp_slave_file, optarg ); break;
+    case 434: settings_set_string( &settings->zxcf_pri_file, optarg ); break;
+    case 435: settings_set_string( &settings->zxmmc_file, optarg ); break;
 #line 887"./settings.pl"
 
 #ifdef ENABLE_AUTOMATION
@@ -5629,6 +5666,7 @@ settings_copy_internal( settings_info *dest, settings_info *src )
   if( src->drive_plusd2_type ) {
     dest->drive_plusd2_type = utils_safe_strdup( src->drive_plusd2_type );
   }
+  dest->elastic_frames = src->elastic_frames;
   dest->embed_snapshot = src->embed_snapshot;
   dest->emulation_speed = src->emulation_speed;
   dest->fastload = src->fastload;
@@ -5636,6 +5674,7 @@ settings_copy_internal( settings_info *dest, settings_info *src )
   dest->frame_rate = src->frame_rate;
   dest->full_screen = src->full_screen;
   dest->fuller = src->fuller;
+  dest->game_rate = src->game_rate;
   dest->if2_file = NULL;
   if( src->if2_file ) {
     dest->if2_file = utils_safe_strdup( src->if2_file );
@@ -6324,11 +6363,18 @@ settings_free( settings_info *settings )
   return 0;
 }
 
+/* In spectrum.c: puts the normal Game Speed settings in place while a
+   game's own are in use */
+void spectrum_gamespeed_config_write( int starting );
+
 static void
 settings_end( void )
 {
-  if( settings_current.autosave_settings )
+  if( settings_current.autosave_settings ) {
+    spectrum_gamespeed_config_write( 1 );
     settings_write_config( &settings_current );
+    spectrum_gamespeed_config_write( 0 );
+  }
 
   settings_free( &settings_current );
 

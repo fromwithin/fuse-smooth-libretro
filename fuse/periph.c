@@ -39,6 +39,7 @@
 #include "peripherals/ula.h"
 #include "rzx.h"
 #include "settings.h"
+#include "spectrum.h"
 #include "ui/ui.h"
 
 /*
@@ -285,6 +286,8 @@ readport( libspectrum_word port )
   ula_contend_port_early( port );
   ula_contend_port_late( port );
   b = readport_internal( port );
+
+  if( spectrum_loop_detect_active ) spectrum_input_read( port );
 
   /* Very ugly to put this here, but unless anything else needs this
      "writeback" mechanism, no point producing a general framework */

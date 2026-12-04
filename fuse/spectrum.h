@@ -84,4 +84,45 @@ void spectrum_register_startup( void );
 libspectrum_dword spectrum_get_frame_count( void );
 int spectrum_frame( void );
 
+/* Non-zero while elastic frames are running the CPU past the normal end
+   of the frame */
+int spectrum_frame_stretching( void );
+
+/* CPU writes to memory, counted for elastic frames */
+extern libspectrum_dword spectrum_cpu_writes;
+
+/* CPU writes to the screen (0x4000-0x5aff), for diagnostics */
+extern libspectrum_dword spectrum_screen_writes;
+
+/* Length of the current frame if the frame-rate governor has made it longer
+   or shorter than normal, otherwise 0 */
+libspectrum_dword spectrum_frame_governed_length( void );
+
+/* Main loop detection (also declared in z80/z80_macros.h) */
+extern int spectrum_loop_detect_active;
+
+/* The CPU has read a port: keyboard and joystick reads tell game speed how
+   the game paces itself, and when it is just waiting for a key */
+void spectrum_input_read( libspectrum_word port );
+
+/* The CPU has toggled the speaker: time spent playing tones tells game speed
+   not to speed them up */
+void spectrum_beeper_toggle( void );
+
+/* Per-game Game Speed settings (see spectrum.c) */
+void spectrum_gamespeed_fingerprint( const unsigned char *buffer,
+                                     size_t length, char *fingerprint );
+void spectrum_gamespeed_media( const char *fingerprint, const char *filename,
+                               int resets, int snapshot );
+void spectrum_gamespeed_tape_played( void );
+void spectrum_gamespeed_snapshot_saved( const unsigned char *buffer,
+                                        size_t length, const char *filename );
+void spectrum_gamespeed_config_write( int starting );
+
+/* Game speed state, for frontends to keep with their savestates: put back
+   straight after loading the snapshot it was saved with (see spectrum.c) */
+size_t spectrum_game_speed_state_size( void );
+void spectrum_game_speed_state_save( void *buffer );
+int spectrum_game_speed_state_restore( const void *buffer, size_t length );
+
 #endif			/* #ifndef FUSE_SPECTRUM_H */

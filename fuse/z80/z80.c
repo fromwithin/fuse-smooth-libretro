@@ -190,6 +190,9 @@ z80_reset( int hard_reset )
   z80.interrupts_enabled_at = -1;
 }
 
+/* How many maskable interrupts the Z80 has accepted (for diagnostics) */
+libspectrum_dword z80_interrupts_taken = 0;
+
 /* Process a z80 maskable interrupt */
 int
 z80_interrupt( void )
@@ -223,6 +226,14 @@ z80_interrupt( void )
     }
 
     if( z80.halted ) { PC++; z80.halted = 0; }
+
+    z80_interrupts_taken++;
+
+    /* For main loop detection: an interrupt pushes onto the stack in use, so
+       it's evidence of where the real stack is (like a CALL) */
+#ifndef CORETEST
+    if( spectrum_loop_detect_active ) spectrum_loop_call( SP );
+#endif
     
     IFF1=IFF2=0;
     R++; rzx_instructions_offset--;

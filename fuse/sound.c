@@ -39,6 +39,7 @@
 #include "options.h"
 #include "settings.h"
 #include "sound.h"
+#include "spectrum.h"
 #include "tape.h"
 #include "timer/timer.h"
 #include "ui/ui.h"
@@ -80,6 +81,7 @@ static libspectrum_dword audio_cut_interval;
 static int audio_event = -1;
 static int audio_frame_suspended;
 static void sound_schedule_audio( void );
+static libspectrum_dword sound_elastic_time( libspectrum_dword frame_time );
 static void sound_audio_event( libspectrum_dword last_tstates, int type,
                                void *user_data );
 static blip_sample_t *frame_samples;
@@ -246,7 +248,8 @@ sound_register_startup( void )
 void
 sound_ay_write( int chip, int reg, int val, libspectrum_dword now )
 {
-  sound_interval_time( now );
+  now = sound_elastic_time( now );
+  sound_interval_clock( now );
   ay_engine_write_chip( chip, reg, val, now );
 }
 
@@ -321,8 +324,67 @@ sound_audio_position( void )
   return audio_position;
 }
 
+/* While elastic frames are stretching a frame, sound events happen past the
+   point where this frame's audio ends. Rather than let them pile up in the
+   buffer (a little more every frame), move them to the end of the frame.
+   Beeper sound made during the stretch is lost, but the speaker and AY end
+   the frame in the right state. */
+/* The audio clock for this frame: machine tstates, squeezed if the
+   frame-rate governor has made the frame longer than normal */
+static libspectrum_dword
+sound_frame_clock( libspectrum_dword frame_time )
+{
+  libspectrum_dword frames = machine_current->timings.tstates_per_frame;
+  libspectrum_dword governed = spectrum_frame_governed_length();
+
+  if( governed && governed != frames )
+    frame_time = (libspectrum_dword)
+      ( (unsigned long long)frame_time * frames / governed );
+  return frame_time;
+}
+
+/* ...and back: the first machine tstate at or after an audio clock time */
+static libspectrum_dword
+sound_machine_time( libspectrum_dword clock_time )
+{
+  libspectrum_dword frames = machine_current->timings.tstates_per_frame;
+  libspectrum_dword governed = spectrum_frame_governed_length();
+
+  if( governed && governed != frames )
+    clock_time = (libspectrum_dword)
+      ( ( (unsigned long long)clock_time * governed + frames - 1 ) / frames );
+  return clock_time;
+}
+
+static libspectrum_dword
+sound_elastic_time( libspectrum_dword frame_time )
+{
+  libspectrum_dword frames = machine_current->timings.tstates_per_frame;
+  libspectrum_dword frame_end = frames - 1;
+  libspectrum_dword governed = spectrum_frame_governed_length();
+
+  /* A frame stretched or shortened by the frame-rate governor has a length
+     known from its start, so fit all of its sound into the normal frame
+     (beeper sound goes up or down in pitch, as on a faster or slower CPU,
+     but none of it is lost) */
+  if( governed && governed != frames ) {
+    frame_time = sound_frame_clock( frame_time );
+    if( frame_time > frame_end ) frame_time = frame_end;
+    if( frame_time < audio_position ) frame_time = audio_position;
+    return frame_time;
+  }
+
+  if( frame_time > frame_end && spectrum_frame_stretching() )
+    frame_time = frame_end > audio_position ? frame_end : audio_position;
+
+  return frame_time;
+}
+
+/* Offset into the current interval of a time already on this frame's audio
+   clock (the AY engine's own ticks are: they mustn't be squeezed again when
+   the governor has lengthened the frame) */
 libspectrum_dword
-sound_interval_time( libspectrum_dword frame_time )
+sound_interval_clock( libspectrum_dword frame_time )
 {
   /* Future events may overshoot the machine frame, but consumed time cannot
      be written again. Never hide a caller error by clamping or wrapping. */
@@ -331,6 +393,13 @@ sound_interval_time( libspectrum_dword frame_time )
     fuse_abort();
   }
   return frame_time - audio_position;
+}
+
+/* ...and of a machine time (beeper and other port writes) */
+libspectrum_dword
+sound_interval_time( libspectrum_dword frame_time )
+{
+  return sound_interval_clock( sound_elastic_time( frame_time ) );
 }
 
 /* Endpoints are machine tstates in this frame, ordered in [0, F]. Equal
@@ -419,12 +488,14 @@ sound_schedule_audio( void )
   libspectrum_dword next;
   libspectrum_dword frame_end = machine_current->timings.tstates_per_frame;
 
+  libspectrum_dword now = sound_frame_clock( tstates );
+
   if( !sound_can_produce_subframe() || audio_cut_interval >= frame_end ||
-      tstates >= frame_end ) return;
+      now >= frame_end ) return;
 
   /* Skip overtaken lattice cuts rather than producing catch-up batches. */
-  next = ( tstates / audio_cut_interval + 1 ) * audio_cut_interval;
-  if( next < frame_end ) event_add( next, audio_event );
+  next = ( now / audio_cut_interval + 1 ) * audio_cut_interval;
+  if( next < frame_end ) event_add( sound_machine_time( next ), audio_event );
 }
 
 static void
@@ -432,9 +503,10 @@ sound_audio_event( libspectrum_dword last_tstates, int type GCC_UNUSED,
                    void *user_data GCC_UNUSED )
 {
   libspectrum_dword frame_end = machine_current->timings.tstates_per_frame;
+  libspectrum_dword now = sound_frame_clock( tstates );
 
-  if( !sound_can_produce_subframe() || tstates >= frame_end ) return;
-  if( tstates < audio_position ) {
+  if( !sound_can_produce_subframe() || now >= frame_end ) return;
+  if( now < audio_position ) {
     /* A discontinuous clock change invalidates the committed audio cursor. */
     sound_suspend_subframe();
     return;
@@ -449,7 +521,7 @@ sound_audio_event( libspectrum_dword last_tstates, int type GCC_UNUSED,
     event_add( tstates, audio_event );
     return;
   }
-  if( sound_advance_to( tstates ) ) {
+  if( sound_advance_to( now ) ) {
     ui_error( UI_ERROR_ERROR, "Cannot admit audio production batch" );
     fuse_abort();
   }
@@ -488,6 +560,7 @@ sound_frame( void )
   audio_position = 0;
   frame_sample_count = 0;
   audio_frame_suspended = 0;
+  if( audio_event >= 0 ) event_remove_type( audio_event );
   sound_schedule_audio();
 }
 

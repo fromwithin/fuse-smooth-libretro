@@ -335,7 +335,7 @@ ay_render_chip( ay_chip *chip, libspectrum_dword endpoint )
 
     for( channel = 0; channel < AY_CHANNELS; channel++ )
       ay_emit_channel(
-        chip, channel, sound_interval_time( f ),
+        chip, channel, sound_interval_clock( f ),
         ay_channel_output( chip, channel, envelope_level, tone_count ) );
     ay_clock_noise( chip, noise_count );
   }

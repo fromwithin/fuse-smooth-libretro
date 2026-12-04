@@ -49,4 +49,7 @@ void fuse_abort( void ) GCC_NORETURN;	/* Emergency shutdown */
 extern libspectrum_creator *fuse_creator; /* Creator information for file
 					     formats which support this */
 
+/* Called after Options -> Game Speed is changed (in spectrum.c) */
+void spectrum_gamespeed_dialog_done( void );
+
 #endif			/* #ifndef FUSE_FUSE_H */

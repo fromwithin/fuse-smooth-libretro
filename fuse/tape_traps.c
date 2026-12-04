@@ -24,6 +24,7 @@
 #include "ui/ui.h"
 #include "z80/z80.h"
 #include "z80/z80_macros.h"
+#include "spectrum.h"
 
 /* Length of a standard ZX Spectrum ROM tape header block (flag byte +
    1 type + 10 name + 2 length + 2 param1 + 2 param2 + 1 parity = 19 bytes) */
@@ -330,6 +331,10 @@ tape_load_trap( void )
 
   error = tape_trap_precheck();
   if( error ) return error;
+
+  /* Loading from the tape, even fast, is playing it (for per-game Game
+     Speed settings) */
+  spectrum_gamespeed_tape_played();
 
   block = libspectrum_tape_current_block( tape );
   error = consume_pending_trap_interval( &block );

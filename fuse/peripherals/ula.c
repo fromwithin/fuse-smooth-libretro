@@ -203,6 +203,8 @@ ula_write( libspectrum_word port GCC_UNUSED, libspectrum_byte b )
 {
   if( ( last_byte ^ b ) & ULA_PORT_MIC_BIT )
     tape_record_edge( b & ULA_PORT_MIC_BIT );
+  if( ( ( last_byte ^ b ) & ULA_PORT_EAR_BIT ) && spectrum_loop_detect_active )
+    spectrum_beeper_toggle();
   last_byte = b;
 
   display_set_lores_border( b & ULA_PORT_BORDER_BITS );

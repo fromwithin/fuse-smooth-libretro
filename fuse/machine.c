@@ -550,6 +550,13 @@ machine_reset_from_snapshot( int hard_reset, libspectrum_snap *snap )
     ula_contention_no_mreq[ i ] = machine_current->ram.contend_delay_no_mreq( i );
   }
 
+  /* Past the end of the frame (only reached when elastic frames stretch a
+     frame) the beam is off the screen, so there is no contention */
+  for( ; i < ULA_CONTENTION_SIZE; i++ ) {
+    ula_contention[ i ] = 0;
+    ula_contention_no_mreq[ i ] = 0;
+  }
+
   /* Update the disk menu items */
   ui_menu_disk_update();
 

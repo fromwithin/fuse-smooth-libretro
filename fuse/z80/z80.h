@@ -66,6 +66,7 @@ int z80_init( void *context );
 void z80_reset( int hard_reset );
 
 int z80_interrupt( void );
+extern libspectrum_dword z80_interrupts_taken;
 void z80_retn( void );
 
 void z80_do_opcodes(void);

@@ -1075,11 +1075,18 @@ print hashline( __LINE__ ), << 'CODE';
   return 0;
 }
 
+/* In spectrum.c: puts the normal Game Speed settings in place while a
+   game's own are in use */
+void spectrum_gamespeed_config_write( int starting );
+
 static void
 settings_end( void )
 {
-  if( settings_current.autosave_settings )
+  if( settings_current.autosave_settings ) {
+    spectrum_gamespeed_config_write( 1 );
     settings_write_config( &settings_current );
+    spectrum_gamespeed_config_write( 0 );
+  }
 
   settings_free( &settings_current );
 

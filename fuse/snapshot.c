@@ -36,15 +36,19 @@
 #include "sound.h"
 #include "ui/ui.h"
 #include "utils.h"
+#include "spectrum.h"
 
 int snapshot_read( const char *filename )
 {
   utils_file file;
   libspectrum_snap *snap = libspectrum_snap_alloc();
+  char fingerprint[ 17 ];
   int error;
 
   error = utils_read_file( filename, &file );
   if( error ) { libspectrum_snap_free( snap ); return error; }
+
+  spectrum_gamespeed_fingerprint( file.buffer, file.length, fingerprint );
 
   error = libspectrum_snap_read( snap, file.buffer, file.length,
 				 LIBSPECTRUM_ID_UNKNOWN, filename );
@@ -59,6 +63,8 @@ int snapshot_read( const char *filename )
   if( error ) { libspectrum_snap_free( snap ); return error; }
 
   error = libspectrum_snap_free( snap ); if( error ) return error;
+
+  spectrum_gamespeed_media( fingerprint, filename, 1, 1 );
 
   return 0;
 }
@@ -235,6 +241,8 @@ int snapshot_write( const char *filename )
 
   error = utils_write_file( filename, buffer, length );
   if( error ) { libspectrum_free( buffer ); return error; }
+
+  spectrum_gamespeed_snapshot_saved( buffer, length, filename );
 
   libspectrum_free( buffer );
 

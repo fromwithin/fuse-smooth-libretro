@@ -30,7 +30,10 @@
 #define ULA_PORT_EAR_BIT      0x10  /* bit 4: EAR output (speaker) */
 #define ULA_PORT_EAR_IN_BIT   0x40  /* bit 6: EAR input (tape signal) */
 
-#define ULA_CONTENTION_SIZE 80000
+/* Large enough for a frame stretched by elastic frames or the frame-rate
+   governor (up to twelve times the longest frame of any machine, plus a
+   margin for overshoot) */
+#define ULA_CONTENTION_SIZE 940000
 
 /* How much contention do we get at every tstate when MREQ is active? */
 extern libspectrum_byte ula_contention[ ULA_CONTENTION_SIZE ];

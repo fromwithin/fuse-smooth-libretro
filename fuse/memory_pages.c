@@ -474,6 +474,9 @@ writebyte( libspectrum_word address, libspectrum_byte b )
   if( debugger_mode != DEBUGGER_MODE_INACTIVE )
     debugger_check( DEBUGGER_BREAKPOINT_TYPE_WRITE, address );
 
+  spectrum_cpu_writes++;
+  if( address >= 0x4000 && address < 0x5b00 ) spectrum_screen_writes++;
+
   if( mapping->contended ) tstates += ula_contention[ tstates ];
 
   tstates += 3;

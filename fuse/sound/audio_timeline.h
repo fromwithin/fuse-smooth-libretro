@@ -15,6 +15,7 @@
    consumed the interval preceding the private audio position. Future events
    (including instruction overshoot) are not clamped to the frame boundary. */
 libspectrum_dword sound_interval_time( libspectrum_dword frame_time );
+libspectrum_dword sound_interval_clock( libspectrum_dword frame_time );
 libspectrum_dword sound_audio_position( void );
 
 #endif

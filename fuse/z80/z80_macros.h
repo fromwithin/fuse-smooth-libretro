@@ -216,8 +216,21 @@ void contend_write_no_mreq( libspectrum_word address, libspectrum_dword time );
   Q = F;\
 }  
 
+/* Main loop detection: the stack pointer at a CALL shows where the real
+   stack is (a game can't CALL while it has the stack pointed at a buffer it's
+   drawing from) */
+#ifndef CORETEST
+extern int spectrum_loop_detect_active;
+void spectrum_loop_call( libspectrum_word sp );
+#define LOOP_CALL() \
+  if( spectrum_loop_detect_active ) spectrum_loop_call( SP );
+#else
+#define LOOP_CALL()
+#endif
+
 #define CALL()\
 {\
+  LOOP_CALL(); \
   contend_read_no_mreq( PC, 1 ); PC++;\
   PUSH16(PCL,PCH);\
   PC=z80.memptr.w;\
@@ -293,8 +306,20 @@ break
   break;\
 }
 
+/* Main loop detection: tell spectrum.c about taken backward jumps */
+#ifndef CORETEST
+extern int spectrum_loop_detect_active;
+void spectrum_loop_jump( libspectrum_word from, libspectrum_word to );
+#define LOOP_JUMP( from, to ) \
+  if( spectrum_loop_detect_active && (to) < (from) ) \
+    spectrum_loop_jump( (from), (to) );
+#else
+#define LOOP_JUMP( from, to ) (void)(from);
+#endif
+
 #define JP()\
 {\
+  LOOP_JUMP( PC, z80.memptr.w ); \
   PC=z80.memptr.w;\
 }
 
@@ -304,8 +329,10 @@ break
   contend_read_no_mreq( PC, 1 ); contend_read_no_mreq( PC, 1 ); \
   contend_read_no_mreq( PC, 1 ); contend_read_no_mreq( PC, 1 ); \
   contend_read_no_mreq( PC, 1 ); \
+  libspectrum_word jrfrom = PC + 1; \
   PC += jrtemp; \
   PC++; \
+  LOOP_JUMP( jrfrom, PC ); \
   z80.memptr.w = PC; \
 }
 
@@ -367,6 +394,7 @@ break
 
 #define RST(value)\
 {\
+  LOOP_CALL(); \
   PUSH16(PCL,PCH);\
   PC=(value);\
   z80.memptr.w=PC;\

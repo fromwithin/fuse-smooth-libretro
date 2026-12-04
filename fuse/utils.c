@@ -60,6 +60,7 @@
 #include "tape.h"
 #include "utils.h"
 #include "ui/uimedia.h"
+#include "spectrum.h"
 
 static void init_path_context( path_context *ctx, utils_aux_type type );
 
@@ -113,6 +114,9 @@ utils_open_file( const char *filename, int autoload,
   return error;
 }
 
+static int utils_open_loaded_file_by_class( utils_file *file, int autoload,
+                                            libspectrum_id_t *type_ptr );
+
 int
 utils_open_loaded_file( utils_file *file, int autoload,
                         libspectrum_id_t *type_ptr)
@@ -125,6 +129,48 @@ utils_open_loaded_file( utils_file *file, int autoload,
   if( error ) return error;
 
   if( utils_file_identify( file ) ) return 1;
+
+  /* Game Speed settings follow the game: fingerprint the file before
+     loading it (loading a disk can change the buffer) */
+  {
+    char fingerprint[ 17 ];
+    int game = 1, resets = autoload, snapshot = 0;
+
+    switch( file->file_class ) {
+    case LIBSPECTRUM_CLASS_SNAPSHOT: resets = 1; snapshot = 1; break;
+    case LIBSPECTRUM_CLASS_CARTRIDGE_IF2:
+    case LIBSPECTRUM_CLASS_CARTRIDGE_TIMEX: resets = 1; break;
+    case LIBSPECTRUM_CLASS_TAPE:
+    case LIBSPECTRUM_CLASS_DISK_PLUS3:
+    case LIBSPECTRUM_CLASS_DISK_DIDAKTIK:
+    case LIBSPECTRUM_CLASS_DISK_PLUSD:
+    case LIBSPECTRUM_CLASS_DISK_OPUS:
+    case LIBSPECTRUM_CLASS_DISK_TRDOS:
+    case LIBSPECTRUM_CLASS_DISK_GENERIC: break;
+    default: game = 0; break;
+    }
+
+    if( game ) {
+      spectrum_gamespeed_fingerprint( file->buffer, file->length,
+                                      fingerprint );
+      error = utils_open_loaded_file_by_class( file, autoload, type_ptr );
+      if( !error )
+        spectrum_gamespeed_media( fingerprint, file->filename, resets,
+                                  snapshot );
+      return error;
+    }
+  }
+
+  return utils_open_loaded_file_by_class( file, autoload, type_ptr );
+}
+
+/* Load the identified file `file' according to its class */
+static int
+utils_open_loaded_file_by_class( utils_file *file, int autoload,
+                                 libspectrum_id_t *type_ptr )
+{
+  int error = 0;
+
 #ifdef ENABLE_AUTOMATION
   if( automation_active() ) {
     automation_record_tape( file );

@@ -28,6 +28,7 @@
 #include "phantom_typist.h"
 #include "settings.h"
 #include "sound.h"
+#include "spectrum.h"
 #include "tape.h"
 #include "timer.h"
 #include "ui/ui.h"
@@ -188,6 +189,14 @@ timer_frame( libspectrum_dword last_tstates, int event GCC_UNUSED,
     return;
   }
 
+  /* Elastic frames: the stretched part of a frame is free CPU time, so
+     don't hold the emulation back until the frame has ended */
+  if( spectrum_frame_stretching() ) {
+    event_add( last_tstates + machine_current->timings.tstates_per_line,
+               timer_event );
+    return;
+  }
+
   /* If we're fastloading, just schedule another check in a frame's time
      and do nothing else */
   if( settings_current.fastload && timer_fastloading_active() ) {
@@ -223,6 +232,16 @@ timer_frame( libspectrum_dword last_tstates, int event GCC_UNUSED,
     tstates = ( ( difference + TEN_MS / 1000.0 ) *
 		machine_current->timings.processor_speed
 		) * speed + 0.5;
+
+    /* A frame shortened by the frame-rate governor still lasts a 50th of a
+       second, so fewer tstates fit in the same time */
+    {
+      libspectrum_dword governed = spectrum_frame_governed_length();
+      if( governed &&
+          governed < machine_current->timings.tstates_per_frame )
+        tstates = (long)( (double)tstates * governed /
+                          machine_current->timings.tstates_per_frame );
+    }
 
     /* If speed is very large, tstates can also get very large; cap it to
        avoid any potential overflows */
