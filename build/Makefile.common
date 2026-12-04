@@ -123,6 +123,14 @@ SOURCES_C += $(CORE_DIR)/fuse/sound/speaker_filter.c
 SOURCES_C += $(CORE_DIR)/fuse/sound/tv_filter.c
 SOURCES_C += $(CORE_DIR)/fuse/sound/ula_filter.c
 
+# Fuse's peripherals carry self-tests (beta_unittest() and others) that call
+# the unit test paging helpers, so those are needed to link even though the
+# tests never run here; --gc-sections drops them on ELF targets, but not
+# every target links that way. The test driver itself, unittests.c, is not
+# built: it tests modules this core leaves out, and src/fuse/fuse.c stands
+# in for its unittests_run().
+SOURCES_C += $(CORE_DIR)/fuse/unittests/helpers.c
+
 SOURCES_C += $(CORE_DIR)/fuse/timer/timer.c
 SOURCES_C += $(CORE_DIR)/fuse/timer/native.c
 
