@@ -583,6 +583,7 @@ static struct retro_core_option_v2_category core_option_categories[] = {
    { "system",   "System",   NULL },
    { "video",    "Video",    NULL },
    { "audio",    "Audio",    NULL },
+   { "speed",    "Game Speed", "Reduce slowdown in games that drop frames, or play them at a steady frame rate." },
    { "input",    "Input",    NULL },
    { "advanced", "Advanced", NULL },
    { NULL, NULL, NULL },
@@ -643,6 +644,46 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
          { NULL, NULL }
       },
       "100"
+   },
+   {
+      "fuse_elastic_frames",
+      "Game Speed > Elastic Frames (reduce slowdown)",
+      "Elastic Frames (reduce slowdown)",
+      "When a game's update takes longer than a frame, let the frame run on until the update is done instead of the game waiting a whole extra frame for the next interrupt. Games that slow down when the screen is busy keep their speed; games that never slow down are not affected. Off when a tape is playing, during RZX playback and in the debugger.",
+      NULL,
+      "speed",
+      { CORE_OPTION_VALUE_LIST_ENABLED_DISABLED },
+      "disabled"
+   },
+   {
+      "fuse_game_rate",
+      "Game Speed > Target Frame Rate",
+      "Target Frame Rate",
+      "With Elastic Frames on: make the game update at this many frames per second, lengthening or shortening frames to suit, for games whose speed varies with how much is on the screen. The sound follows the game's speed. Off leaves Elastic Frames to remove the slowdown only.",
+      NULL,
+      "speed",
+      {
+         { "off", NULL },
+         { "5", "5 fps" },
+         { "6", "6 fps" },
+         { "8", "8 fps" },
+         { "10", "10 fps" },
+         { "12", "12 fps" },
+         { "13", "13 fps" },
+         { "15", "15 fps" },
+         { "16", "16 fps" },
+         { "17", "17 fps" },
+         { "20", "20 fps" },
+         { "25", "25 fps" },
+         { "30", "30 fps" },
+         { "35", "35 fps" },
+         { "40", "40 fps" },
+         { "45", "45 fps" },
+         { "50", "50 fps" },
+         { "60", "60 fps" },
+         { NULL, NULL }
+      },
+      "off"
    },
    {
       "fuse_issue2",
@@ -1051,6 +1092,8 @@ static const struct retro_variable core_vars[] =
    { "fuse_speaker_type", "Speaker Type; tv speaker|beeper|unfiltered|automatic" },
    { "fuse_ay_stereo_separation", "AY Stereo Separation; none|acb|abc" },
    { "fuse_turbosound", "TurboSound (2x AY-8910); disabled|enabled" },
+   { "fuse_elastic_frames", "Elastic Frames (reduce slowdown); disabled|enabled" },
+   { "fuse_game_rate", "Target Frame Rate; off|5|6|8|10|12|13|15|16|17|20|25|30|35|40|45|50|60" },
    { "fuse_issue2", "Issue 2 Keyboard; disabled|enabled" },
    { "fuse_fuller_box", "Fuller Box; disabled|enabled" },
    { "fuse_melodik", "Melodik; disabled|enabled" },
@@ -1345,6 +1388,15 @@ int update_variables(int force)
       auto_size_savestate = FALSE;
 
    ay_turbosound_enabled = coreopt(env_cb, core_vars, "fuse_turbosound", NULL) == 1;
+
+   // Game speed. spectrum.c reads these at every frame end, so a change
+   // takes effect from the next frame without a reset.
+   settings_current.elastic_frames = coreopt(env_cb, core_vars, "fuse_elastic_frames", NULL) == 1;
+   {
+      const char* value;
+      int option = coreopt(env_cb, core_vars, "fuse_game_rate", &value);
+      settings_current.game_rate = option > 0 ? atoi(value) : 0;
+   }
 
    settings_current.mouse_swap_buttons = coreopt(env_cb, core_vars, "fuse_mouse_swap_buttons", NULL) == 1;
 
@@ -2792,6 +2844,13 @@ void retro_run(void)
       the worst observed is ~15, so this ceiling is several orders of
       magnitude of headroom; reaching it means something is wrong, and
       emitting a frame without audio degrades far better than hanging. */
+   /* Iterations spent inside a frame that elastic frames or the frame-rate
+      governor is stretching don't count towards the bound: such a frame
+      runs as one machine frame of up to twelve times the normal length,
+      checked every 224 tstates, so it can take several thousand iterations
+      on its own and still produce its audio when it ends. (While a tape is
+      playing, frames are never stretched, so the bound still lets a
+      fastload run ahead with sound paused, as before.) */
    {
       int guard = 10000;
 
@@ -2799,7 +2858,7 @@ void retro_run(void)
          z80_do_opcodes();
          event_do_events();
       }
-      while (!some_audio && --guard > 0);
+      while (!some_audio && (spectrum_frame_stretching() || --guard > 0));
 
       if (!some_audio)
       {
@@ -3054,6 +3113,70 @@ void retro_reset(void)
    sync_periph_from_ports_and_options();
 }
 
+/* Game speed state trailer.
+
+   Loading a snapshot resets the game speed state (elastic frames, the
+   frame-rate governor and the main loop detector behind them), which is
+   not part of the emulated machine and has no place in an SZX. Rewind,
+   run-ahead and netplay load states continually, so without it the
+   detector would never see enough frames to act. It goes at the very end
+   of every state, after the SZX and its 0xFF padding:
+
+      [ SZX ][ 0xFF ... ][ game speed state ][ length (4, LE) ][ "FGS1" ]
+
+   and is cut off again before the SZX is parsed. A state without it (from
+   an older build, or a plain .szx) loads as before, with the game speed
+   state starting afresh. */
+static const char game_speed_magic[4] = { 'F', 'G', 'S', '1' };
+
+static size_t game_speed_trailer_size(void)
+{
+   return spectrum_game_speed_state_size() + 8;
+}
+
+static void game_speed_trailer_write(unsigned char *end_of_state)
+{
+   size_t length = spectrum_game_speed_state_size();
+   unsigned char *trailer = end_of_state - game_speed_trailer_size();
+
+   spectrum_game_speed_state_save(trailer);
+   trailer += length;
+   trailer[0] = length & 0xff;
+   trailer[1] = (length >> 8) & 0xff;
+   trailer[2] = (length >> 16) & 0xff;
+   trailer[3] = (length >> 24) & 0xff;
+   memcpy(trailer + 4, game_speed_magic, 4);
+}
+
+/* The state's length without the trailer, and where its game speed state
+   starts (NULL if there is none) */
+static size_t game_speed_trailer_find(const unsigned char *data, size_t size,
+                                      const unsigned char **state,
+                                      size_t *state_length)
+{
+   const unsigned char *tail;
+   size_t length;
+
+   *state = NULL;
+   *state_length = 0;
+
+   if (size < 8)
+      return size;
+
+   tail = data + size - 8;
+   if (memcmp(tail + 4, game_speed_magic, 4))
+      return size;
+
+   length = (size_t)tail[0] | ((size_t)tail[1] << 8) |
+            ((size_t)tail[2] << 16) | ((size_t)tail[3] << 24);
+   if (length > size - 8)
+      return size;
+
+   *state = tail - length;
+   *state_length = length;
+   return size - 8 - length;
+}
+
 size_t retro_serialize_size(void)
 {
    if (auto_size_savestate) {
@@ -3062,7 +3185,7 @@ size_t retro_serialize_size(void)
          log_cb(RETRO_LOG_ERROR, "Could not build snapshot\n");
          return 0;
       }
-      return snapshot_size;
+      return snapshot_size + game_speed_trailer_size();
    }
    else
    {
@@ -3118,7 +3241,7 @@ bool retro_serialize(void *data, size_t size)
 
    if (auto_size_savestate)
    {
-      if (size < snapshot_size)
+      if (size < snapshot_size + game_speed_trailer_size())
       {
          log_cb(RETRO_LOG_WARN, "Data size is not enough for snapshot\n");
          return false;
@@ -3129,23 +3252,33 @@ bool retro_serialize(void *data, size_t size)
       // pad like the fixed-size path below so the tail is well-formed 0xFF
       // instead of stale ring-buffer bytes that would parse as garbage
       // chunks on unserialize.
-      memset(data + snapshot_size, 0xFF, size - snapshot_size);
+      memset((unsigned char *)data + snapshot_size, 0xFF, size - snapshot_size);
+      game_speed_trailer_write((unsigned char *)data + size);
       return true;
    }
 
-   if (size < snapshot_size)
+   if (size < snapshot_size + game_speed_trailer_size())
    {
       log_cb(RETRO_LOG_WARN, "Snapshot size is larger than fixed size\n");
       return false;
    }
    memcpy(data, snapshot_buffer, snapshot_size);
-   memset(data + snapshot_size, 0xFF, size - snapshot_size);
+   memset((unsigned char *)data + snapshot_size, 0xFF, size - snapshot_size);
+   game_speed_trailer_write((unsigned char *)data + size);
    return true;
 }
 
 bool retro_unserialize(const void *data, size_t size)
 {
-   bool ok = snapshot_read_buffer(data, size, LIBSPECTRUM_ID_SNAPSHOT_SZX) == 0;
+   const unsigned char *game_speed_state;
+   size_t game_speed_length;
+   size_t szx_size = game_speed_trailer_find(data, size, &game_speed_state,
+                                             &game_speed_length);
+   bool ok = snapshot_read_buffer(data, szx_size, LIBSPECTRUM_ID_SNAPSHOT_SZX) == 0;
+
+   // Loading the snapshot reset the game speed state; put this state's back
+   if (ok && game_speed_state)
+      spectrum_game_speed_state_restore(game_speed_state, game_speed_length);
 
    // Loading a snapshot re-derives settings_current.kempston_mouse from
    // whatever was true when that particular state was captured (see

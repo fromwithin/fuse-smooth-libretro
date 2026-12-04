@@ -40,6 +40,8 @@ The core options available on the frontend are:
 * Speaker Type (tv speaker|beeper|unfiltered|automatic): Applies an audio filter (libretro should allow for audio filters on the frontend). Automatic picks what the model had: the beeper for the 16K/48K and Timex machines, a TV speaker for the others
 * AY Stereo Separation (none|acb|abc): The AY sound chip stereo separation (whatever it is)
 * TurboSound (disabled|enabled): Emulates a second AY-8910 chip (classic NedoPC protocol), giving 6 sound channels instead of 3. Only used by software written for it
+* Elastic Frames (disabled|enabled): Reduces slowdown. When a game's update takes longer than a frame, the frame runs on until the update is done, instead of the game waiting a whole extra frame for the next interrupt. Games that slow down when the screen is busy keep their speed; games that never slow down are not affected. Not used while a tape is playing, during RZX playback or in the debugger
+* Target Frame Rate (off|5 ... 60): With Elastic Frames on, makes the game update at this many frames per second, lengthening or shortening frames to suit, for games whose speed varies with how much is on the screen. The sound follows the game's speed. Use your frontend's per-game core options to keep a rate for a particular game
 * Transparent Keyboard Overlay (enabled|disabled): If the keyboard overlay is transparent or opaque
 * Time to Release Key in ms (100|300|500|1000): How much time to keep a key pressed before releasing it (used when a key is pressed using the keyboard overlay)
 * Kempston Mouse Swap Buttons (disabled|enabled): Swaps the left and right Kempston Mouse button mapping
@@ -85,7 +87,7 @@ Note: disk writes are kept in memory only. Nothing is ever written back to your 
 
 ## Save States
 
-Supported.
+Supported, including rewind, run-ahead and netplay. Each state carries the Elastic Frames and Target Frame Rate state as well as the machine's, so they keep working across state loads.
 
 ## Setup
 
@@ -99,8 +101,8 @@ Supported.
 
 Versions that are being used to build and test **fuse-libretro**:
 
-* [Fuse 1.6.0](https://sourceforge.net/p/fuse-emulator/fuse/ci/fuse-1.6.0/)
-* [libspectrum 1.5.0+](https://sourceforge.net/p/fuse-emulator/libspectrum/ci/8c4f2c4260e0717777116065e96c0efbe3c39119/)
+* [Fuse 1.10.1](https://sourceforge.net/projects/fuse-emulator/files/fuse/1.10.1/), with the core's own changes and the Elastic Frames / Target Frame Rate game speed patch
+* [libspectrum 1.8.0](https://sourceforge.net/projects/fuse-emulator/files/libspectrum/1.8.0/)
 * zlib 1.2.8
 * bzip2 1.0.6
 
