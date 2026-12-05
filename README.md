@@ -6,7 +6,7 @@ The core is built as `fuse_smooth_libretro` and reports itself as "Fuse Smooth",
 
 Version numbers follow fuse-smooth: `1.10.1-smooth.1` is Fuse 1.10.1 with the first fuse-smooth release.
 
-Original fuse-libretro readme follows with updated version numbers.
+**Original fuse-libretro readme follows with updated version numbers.**
 
 **fuse-libretro** is a perpetual *work in progress* port of the [Fuse Unix Spectrum Emulator](http://fuse-emulator.sourceforge.net/) to [libretro](http://www.libretro.com/). The port was originally developed on Windows with MinGW (32 bits), but it's known to compile and run on Linux x86/x64 and ARM and other systems. **fuse-libretro** has been tested with the latest RetroArch releases and some [Lakka](http://www.lakka.tv/) builds.
 
