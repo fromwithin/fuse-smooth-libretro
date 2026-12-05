@@ -686,6 +686,16 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
       "off"
    },
    {
+      "fuse_game_speed_dynamic",
+      "Game Speed > Dynamic Frame Method",
+      "Dynamic Frame Method",
+      "With Elastic Frames on: keep checking how the game runs, and change the way it is paced when that changes, holding the speed-up back while the game seems to be doing something other than its usual updates (a long pause, a tune, a much longer update than usual). Disabled fixes the way of pacing the game once it has first been worked out, a few seconds after the game starts, and never holds the speed-up back: try it for a game that still slows down in places, such as a 3D game that is slow to draw some rooms.",
+      NULL,
+      "speed",
+      { CORE_OPTION_VALUE_LIST_ENABLED_DISABLED },
+      "enabled"
+   },
+   {
       "fuse_issue2",
       "Issue 2 Keyboard",
       NULL,
@@ -1094,6 +1104,7 @@ static const struct retro_variable core_vars[] =
    { "fuse_turbosound", "TurboSound (2x AY-8910); disabled|enabled" },
    { "fuse_elastic_frames", "Elastic Frames (reduce slowdown); disabled|enabled" },
    { "fuse_game_rate", "Target Frame Rate; off|5|6|8|10|12|13|15|16|17|20|25|30|35|40|45|50|60" },
+   { "fuse_game_speed_dynamic", "Dynamic Frame Method; enabled|disabled" },
    { "fuse_issue2", "Issue 2 Keyboard; disabled|enabled" },
    { "fuse_fuller_box", "Fuller Box; disabled|enabled" },
    { "fuse_melodik", "Melodik; disabled|enabled" },
@@ -1397,6 +1408,7 @@ int update_variables(int force)
       int option = coreopt(env_cb, core_vars, "fuse_game_rate", &value);
       settings_current.game_rate = option > 0 ? atoi(value) : 0;
    }
+   settings_current.game_speed_dynamic = coreopt(env_cb, core_vars, "fuse_game_speed_dynamic", NULL) != 1;
 
    settings_current.mouse_swap_buttons = coreopt(env_cb, core_vars, "fuse_mouse_swap_buttons", NULL) == 1;
 

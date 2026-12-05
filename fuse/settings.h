@@ -96,6 +96,7 @@ typedef struct settings_info {
    int full_screen;
    int fuller;
    int game_rate;
+   int game_speed_dynamic;
   char *if2_file;
    int interface1;
    int interface2;

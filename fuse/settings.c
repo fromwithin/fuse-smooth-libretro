@@ -145,6 +145,7 @@ settings_info settings_default = {
   /* full_screen */ 0,
   /* fuller */ 0,
   /* game_rate */ 0,
+  /* game_speed_dynamic */ 1,
   /* if2_file */ (char *)NULL,
   /* interface1 */ 0,
   /* interface2 */ 1,
@@ -939,6 +940,13 @@ parse_xml( xmlDocPtr doc, settings_info *settings )
       xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
       if( xmlstring ) {
         settings->game_rate = atoi( (char*)xmlstring );
+        xmlFree( xmlstring );
+      }
+    } else
+    if( !strcmp( (const char*)node->name, "gamespeeddynamic" ) ) {
+      xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
+      if( xmlstring ) {
+        settings->game_speed_dynamic = atoi( (char*)xmlstring );
         xmlFree( xmlstring );
       }
     } else
@@ -2524,6 +2532,7 @@ settings_write_config( settings_info *settings )
   xmlNewTextChild( root, NULL, (const xmlChar*)"fuller", (const xmlChar*)(settings->fuller ? "1" : "0") );
   snprintf( buffer, 80, "%d", settings->game_rate );
   xmlNewTextChild( root, NULL, (const xmlChar*)"forceframerate", (const xmlChar*)buffer );
+  xmlNewTextChild( root, NULL, (const xmlChar*)"gamespeeddynamic", (const xmlChar*)(settings->game_speed_dynamic ? "1" : "0") );
   if( settings->if2_file )
     xmlNewTextChild( root, NULL, (const xmlChar*)"if2cart", (const xmlChar*)settings->if2_file );
   xmlNewTextChild( root, NULL, (const xmlChar*)"interface1", (const xmlChar*)(settings->interface1 ? "1" : "0") );
@@ -3228,6 +3237,10 @@ settings_var( settings_info *settings, unsigned char *name, unsigned char *last,
   }
   if( n == 14 && !strncmp( (const char *)name, "forceframerate", n ) ) {
     *val_int = &settings->game_rate;
+    return 0;
+  }
+  if( n == 16 && !strncmp( (const char *)name, "gamespeeddynamic", n ) ) {
+    *val_int = &settings->game_speed_dynamic;
     return 0;
   }
   if( n == 7 && !strncmp( (const char *)name, "if2cart", n ) ) {
@@ -4317,6 +4330,9 @@ settings_write_config( settings_info *settings )
   if( settings_numeric_write( doc, "forceframerate",
                               settings->game_rate ) )
     goto error;
+  if( settings_boolean_write( doc, "gamespeeddynamic",
+                              settings->game_speed_dynamic ) )
+    goto error;
   if( settings_string_write( doc, "if2cart",
                              settings->if2_file ) )
     goto error;
@@ -5010,6 +5026,8 @@ settings_command_line( settings_info *settings, int *first_arg,
     {    "fuller", 0, &(settings->fuller), 1 },
     { "no-fuller", 0, &(settings->fuller), 0 },
     { "force-frame-rate", 1, NULL, 295 },
+    {    "game-speed-dynamic", 0, &(settings->game_speed_dynamic), 1 },
+    { "no-game-speed-dynamic", 0, &(settings->game_speed_dynamic), 0 },
     { "if2cart", 1, NULL, 296 },
     {    "interface1", 0, &(settings->interface1), 1 },
     { "no-interface1", 0, &(settings->interface1), 0 },
@@ -5675,6 +5693,7 @@ settings_copy_internal( settings_info *dest, settings_info *src )
   dest->full_screen = src->full_screen;
   dest->fuller = src->fuller;
   dest->game_rate = src->game_rate;
+  dest->game_speed_dynamic = src->game_speed_dynamic;
   dest->if2_file = NULL;
   if( src->if2_file ) {
     dest->if2_file = utils_safe_strdup( src->if2_file );

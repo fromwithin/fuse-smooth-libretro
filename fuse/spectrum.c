@@ -128,6 +128,16 @@ static module_info_t module_info = {
    game gets whichever of elastic frames and the governor suits it, held to
    the target rate; without one, it's plain elastic frames.
 
+   settings_current.game_speed_dynamic (on by default) keeps all of this
+   under review as the game runs: the way of pacing it is decided again
+   whenever the evidence changes, and the speed-up is held back while the
+   game seems to be doing something other than its usual updates (a long
+   pause between them, a tune, an update far longer than usual). With it
+   off, the way of pacing the game is fixed once it has first been decided,
+   and nothing holds the speed-up back. For a game that the checks misjudge
+   (a 3D game that is just slow to draw some rooms, say), that keeps it at
+   the target rate throughout.
+
    Set FUSE_ELASTIC_TRACE and FUSE_LOOP_TRACE to file names to log what's
    happening frame by frame and window by window. */
 
@@ -200,6 +210,11 @@ static module_info_t module_info = {
    the governor after this many: such a game waits for the interrupt, but
    in busy scenes it can go a few seconds without being seen to */
 #define KEY_MODE_SETTLE_WINDOWS 6
+
+/* Without dynamic game speed, once the way of pacing the game is fixed the
+   main loop is only let go after it has stopped for this many windows (from
+   a title screen into the game, say), not while the game draws a new room */
+#define FIXED_LOOP_STOPPED_WINDOWS 10
 
 /* Counted by writebyte(): CPU writes to memory, and to the screen */
 libspectrum_dword spectrum_cpu_writes = 0;
@@ -318,6 +333,15 @@ static struct {
 static struct {
   int governor;
   int windows;
+  /* With dynamic game speed off: the way of pacing the game (this choice,
+     and gov.input_paced and elastic.key_paced) has been decided and is now
+     fixed; and how many windows the main loop has been locked for until
+     then */
+  int fixed;
+  int locked_windows;
+  int fixed_rate;               /* the target rate when it was fixed */
+  int stopped_windows;          /* windows running the main loop hasn't gone
+                                   round */
 } automode;
 
 /* Trace output */
@@ -391,6 +415,8 @@ game_speed_reset( void )
   memset( &beeper, 0, sizeof( beeper ) );
   automode.governor = 1;
   automode.windows = 0;
+  automode.fixed = automode.locked_windows = automode.fixed_rate = 0;
+  automode.stopped_windows = 0;
   memset( &trace, 0, sizeof( trace ) );
   trace.last_screen_writes = spectrum_screen_writes;
   trace.last_irqs = z80_interrupts_taken;
@@ -415,6 +441,13 @@ settle( int *state, int want, int *windows )
 }
 
 /* --- Settings ------------------------------------------------------------ */
+
+/* Is the game kept under review as it runs? (See the top of this section) */
+static int
+dynamic( void )
+{
+  return settings_current.game_speed_dynamic;
+}
 
 /* The target frame rate, if there is one (only with elastic frames on) */
 static int
@@ -508,8 +541,11 @@ game_busy( void )
 static int
 update_overrun( void )
 {
-  double length = (double)( now_tstates() - mainloop.last_pass );
-  double most = mainloop.update_count >= 3 ?
+  double length, most;
+
+  if( !dynamic() ) return 0;
+  length = (double)( now_tstates() - mainloop.last_pass );
+  most = mainloop.update_count >= 3 ?
                 2 * median( mainloop.updates, mainloop.update_count ) :
                 4.0 * frame_tstates();
 
@@ -543,8 +579,11 @@ elastic_scan( unsigned long long now )
 static int
 key_update_overrun( void )
 {
-  double length = (double)( now_tstates() - elastic.last_burst );
-  double most = elastic.burst_count >= 3 ?
+  double length, most;
+
+  if( !dynamic() ) return 0;
+  length = (double)( now_tstates() - elastic.last_burst );
+  most = elastic.burst_count >= 3 ?
                 2 * median( elastic.burst_gaps, elastic.burst_count ) :
                 4.0 * frame_tstates();
 
@@ -635,10 +674,15 @@ governor_pass( void )
 
        A pass spent mostly playing the beeper is a tune (on a title screen,
        say), timed by the CPU: play it at its own speed, and start the
-       average again afterwards */
+       average again afterwards.
+
+       Without dynamic game speed, none of these change the boost: they're
+       just left out of the average */
     if( beep * 2 > length ) {
-      gov.next = gov.count = 0;
-      gov.boost = 1.0;
+      if( dynamic() ) {
+        gov.next = gov.count = 0;
+        gov.boost = 1.0;
+      }
     } else if( !gov.resting && ( poll + beep ) * 2 < length ) {
       double work = length - poll - beep;
       /* A pass more than three times as long as usual is something else
@@ -647,7 +691,7 @@ governor_pass( void )
          start the average again from the passes after it, keeping the
          boost as it is till then */
       if( gov.count >= 4 && work > 3 * median( gov.work, gov.count ) ) {
-        gov.next = gov.count = 0;
+        if( dynamic() ) gov.next = gov.count = 0;
       } else {
         gov.work[ gov.next ] = work;
         gov.next = ( gov.next + 1 ) % GOV_PASSES;
@@ -709,7 +753,7 @@ governor_next_frame_length( libspectrum_dword limit )
               (double)gov.beep :
             (double)( frames_since_reset - gov.last_pass_frame ) *
               frame_tstates();
-  if( elapsed > idle ) gov.resting = 1;
+  if( elapsed > idle && dynamic() ) gov.resting = 1;
 
   if( gov.resting || ( gov.boost > 0.98 && gov.boost < 1.02 ) ) return 0;
 
@@ -743,12 +787,22 @@ mainloop_lock( libspectrum_word from, libspectrum_word to,
 
   mainloop.locked = 1;
   mainloop.from = from; mainloop.to = to; mainloop.sp = sp;
+  automode.stopped_windows = 0;
   mainloop.have_pass = 0;
   mainloop.waiter = 0;
   mainloop.update_next = mainloop.update_count = 0;
   mainloop.last_pass_frame = frames_since_reset;
-  gov.input_paced = gov.pace_windows = 0;
-  governor_restart();
+
+  /* Without dynamic game speed, keep the boost (and the way the governor is
+     paced, once that's fixed) until the new loop's passes say otherwise */
+  if( !automode.fixed ) gov.input_paced = gov.pace_windows = 0;
+  if( dynamic() ) {
+    governor_restart();
+  } else {
+    double boost = gov.boost;
+    governor_restart();
+    gov.boost = boost;
+  }
 }
 
 /* The main loop has gone round once */
@@ -779,6 +833,17 @@ mainloop_pass( void )
   if( !gov.input_paced ) governor_pass();
 }
 
+/* Is this loop outside the locked one: at a shallower stack level, or
+   around it at the same level? */
+static int
+loop_outside_lock( libspectrum_word from, libspectrum_word to,
+                   libspectrum_word sp )
+{
+  if( sp_near( sp, mainloop.sp ) )
+    return to <= mainloop.to && mainloop.from <= from;
+  return sp > mainloop.sp;
+}
+
 /* A jump that isn't the main loop's: if it's a loop we've locked onto
    before, going round again while the current one has stopped (back in play
    after a game-over screen, say), switch straight back to it rather than
@@ -795,6 +860,13 @@ mainloop_check_known( libspectrum_word from, libspectrum_word to,
   if( !mainloop.locked ||
       frames_since_reset - mainloop.last_pass_frame <= 10 ||
       ( sp < mainloop.sp && !sp_near( sp, mainloop.sp ) ) ) return;
+
+  /* With the way of pacing fixed, hold on to the main loop for longer,
+     unless this one is around it (the main loop we had was one inside the
+     game's real one) */
+  if( automode.fixed &&
+      automode.stopped_windows < FIXED_LOOP_STOPPED_WINDOWS &&
+      !loop_outside_lock( from, to, sp ) ) return;
 
   for( i = 0; i < KNOWN_LOOPS; i++ )
     if( mainloop.known[ i ].used && mainloop.known[ i ].from == from &&
@@ -1124,9 +1196,10 @@ trace_window( struct loop_jump *cand[ 3 ], int ncand, libspectrum_word top,
       fprintf( loop_trace, " %04x-%04x %.1f/s", cand[ c ]->to,
                cand[ c ]->from, cand[ c ]->top_count * per_second );
   if( target_rate() ) {
-    fprintf( loop_trace, " || auto: %s%s",
+    fprintf( loop_trace, " || auto: %s%s%s",
              use_governor() ? "governor" : "elastic frames",
-             !use_governor() && elastic.key_paced ? " (by keys)" : "" );
+             !use_governor() && elastic.key_paced ? " (by keys)" : "",
+             automode.fixed ? " (fixed)" : "" );
     if( use_governor() && mainloop.locked )
       fprintf( loop_trace, " || gov %04x-%04x%s target %d/s got %.1f/s"
                " boost %.2f", mainloop.to, mainloop.from,
@@ -1169,12 +1242,18 @@ trace_window( struct loop_jump *cand[ 3 ], int ncand, libspectrum_word top,
 static int
 lock_may_move( const struct loop_jump *cand, libspectrum_word sp_level )
 {
-  if( !mainloop.locked || !mainloop.window_passes ) return 1;
+  if( !mainloop.locked ) return 1;
+
+  /* With the way of pacing fixed, a pause in the main loop (a new room
+     being drawn) doesn't make some other loop the main one, unless it goes
+     on for long enough to be a different part of the game */
+  if( !mainloop.window_passes ) {
+    if( !automode.fixed ||
+        automode.stopped_windows >= FIXED_LOOP_STOPPED_WINDOWS ) return 1;
+  }
 
   if( cand->top_count < LOOP_MIN_OUTER ) return 0;
-  if( sp_near( sp_level, mainloop.sp ) )
-    return cand->to <= mainloop.to && mainloop.from <= cand->from;
-  return sp_level > mainloop.sp;
+  return loop_outside_lock( cand->from, cand->to, sp_level );
 }
 
 static void
@@ -1184,6 +1263,11 @@ window_end( void )
   libspectrum_word top;
   int ncand = detect_candidates( cand, &top );
   int same = 0;
+
+  if( mainloop.locked && !mainloop.window_passes )
+    automode.stopped_windows++;
+  else
+    automode.stopped_windows = 0;
 
   /* Lock onto the main loop when the same loop, at the same stack level,
      wins two windows running (a stack being used for drawing moves about)
@@ -1198,10 +1282,38 @@ window_end( void )
     detect.last_sp = sp_level;
   }
 
-  decide_input_pacing();
-  decide_key_pacing();
-  decide_waits();
-  if( target_rate() ) decide_mode();
+  /* Without dynamic game speed, the way of pacing the game is fixed once
+     the main loop has been locked long enough for it to be decided, with no
+     change pending. A new target rate (or turning dynamic back on) starts
+     the decision again */
+  if( dynamic() ||
+      ( automode.fixed && target_rate() != automode.fixed_rate ) )
+    automode.fixed = automode.locked_windows = 0;
+
+  if( automode.fixed ) {
+    elastic.window_scans = elastic.window_bursts = 0;
+    decide_waits();
+  } else {
+    decide_input_pacing();
+    decide_key_pacing();
+    decide_waits();
+    if( target_rate() ) decide_mode();
+  }
+
+  if( !dynamic() && !automode.fixed && mainloop.locked &&
+      ++automode.locked_windows >= KEY_MODE_SETTLE_WINDOWS &&
+      !automode.windows && !gov.pace_windows && !elastic.key_windows ) {
+    automode.fixed = 1;
+    automode.fixed_rate = target_rate();
+    if( loop_trace )
+      fprintf( loop_trace, "%lu way of pacing now fixed: %s\n",
+               (unsigned long)frames_since_reset,
+               use_governor() ?
+                 ( gov.input_paced ? "governor, by keyboard reads" :
+                                     "governor, by the loop" ) :
+                 ( elastic.key_paced ? "elastic frames, by keyboard reads" :
+                                       "elastic frames" ) );
+  }
 
   trace_window( cand, ncand, top, same );
 
@@ -1258,7 +1370,7 @@ elastic_log( char how, libspectrum_dword stretch )
 static void
 safety_net( int halted, int hit_limit )
 {
-  if( !use_elastic() ) {
+  if( !use_elastic() || !dynamic() ) {
     elastic.suspended = elastic.misses = 0;
     return;
   }
@@ -1369,7 +1481,7 @@ spectrum_frame_governed_length( void )
    are measured against. A state from a different build is told apart by
    its version and size, and ignored. */
 
-#define GAME_SPEED_STATE_VERSION 1
+#define GAME_SPEED_STATE_VERSION 2
 
 struct game_speed_state {
   libspectrum_dword version, size;
@@ -1802,6 +1914,7 @@ spectrum_gamespeed_config_write( int starting )
 static int
 beeper_playing( libspectrum_dword now )
 {
+  if( !dynamic() ) return 0;
   return elastic.frame_beep * 4 > (unsigned long long)now * 3;
 }
 
