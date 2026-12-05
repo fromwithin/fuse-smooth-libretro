@@ -136,7 +136,6 @@ settings_info settings_default = {
   /* drive_plus3b_type */ (char *)NULL,
   /* drive_plusd1_type */ (char *)NULL,
   /* drive_plusd2_type */ (char *)NULL,
-  /* elastic_frames */ 0,
   /* embed_snapshot */ 1,
   /* emulation_speed */ 100,
   /* fastload */ 1,
@@ -877,13 +876,6 @@ parse_xml( xmlDocPtr doc, settings_info *settings )
       if( xmlstring ) {
         libspectrum_free( settings->drive_plusd2_type );
         settings->drive_plusd2_type = utils_safe_strdup( (char*)xmlstring );
-        xmlFree( xmlstring );
-      }
-    } else
-    if( !strcmp( (const char*)node->name, "elasticframes" ) ) {
-      xmlstring = xmlNodeListGetString( doc, node->xmlChildrenNode, 1 );
-      if( xmlstring ) {
-        settings->elastic_frames = atoi( (char*)xmlstring );
         xmlFree( xmlstring );
       }
     } else
@@ -2519,7 +2511,6 @@ settings_write_config( settings_info *settings )
     xmlNewTextChild( root, NULL, (const xmlChar*)"driveplusd1type", (const xmlChar*)settings->drive_plusd1_type );
   if( settings->drive_plusd2_type )
     xmlNewTextChild( root, NULL, (const xmlChar*)"driveplusd2type", (const xmlChar*)settings->drive_plusd2_type );
-  xmlNewTextChild( root, NULL, (const xmlChar*)"elasticframes", (const xmlChar*)(settings->elastic_frames ? "1" : "0") );
   xmlNewTextChild( root, NULL, (const xmlChar*)"embedsnapshot", (const xmlChar*)(settings->embed_snapshot ? "1" : "0") );
   snprintf( buffer, 80, "%d", settings->emulation_speed );
   xmlNewTextChild( root, NULL, (const xmlChar*)"speed", (const xmlChar*)buffer );
@@ -3201,10 +3192,6 @@ settings_var( settings_info *settings, unsigned char *name, unsigned char *last,
   }
   if( n == 15 && !strncmp( (const char *)name, "driveplusd2type", n ) ) {
     *val_char = &settings->drive_plusd2_type;
-    return 0;
-  }
-  if( n == 13 && !strncmp( (const char *)name, "elasticframes", n ) ) {
-    *val_int = &settings->elastic_frames;
     return 0;
   }
   if( n == 13 && !strncmp( (const char *)name, "embedsnapshot", n ) ) {
@@ -4303,9 +4290,6 @@ settings_write_config( settings_info *settings )
   if( settings_string_write( doc, "driveplusd2type",
                              settings->drive_plusd2_type ) )
     goto error;
-  if( settings_boolean_write( doc, "elasticframes",
-                              settings->elastic_frames ) )
-    goto error;
   if( settings_boolean_write( doc, "embedsnapshot",
                               settings->embed_snapshot ) )
     goto error;
@@ -5012,8 +4996,6 @@ settings_command_line( settings_info *settings, int *first_arg,
     { "drive-plus3b-type", 1, NULL, 290 },
     { "drive-plusd1-type", 1, NULL, 291 },
     { "drive-plusd2-type", 1, NULL, 292 },
-    {    "elastic-frames", 0, &(settings->elastic_frames), 1 },
-    { "no-elastic-frames", 0, &(settings->elastic_frames), 0 },
     {    "embed-snapshot", 0, &(settings->embed_snapshot), 1 },
     { "no-embed-snapshot", 0, &(settings->embed_snapshot), 0 },
     { "speed", 1, NULL, 293 },
@@ -5684,7 +5666,6 @@ settings_copy_internal( settings_info *dest, settings_info *src )
   if( src->drive_plusd2_type ) {
     dest->drive_plusd2_type = utils_safe_strdup( src->drive_plusd2_type );
   }
-  dest->elastic_frames = src->elastic_frames;
   dest->embed_snapshot = src->embed_snapshot;
   dest->emulation_speed = src->emulation_speed;
   dest->fastload = src->fastload;

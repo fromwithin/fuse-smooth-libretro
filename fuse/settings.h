@@ -87,7 +87,6 @@ typedef struct settings_info {
   char *drive_plus3b_type;
   char *drive_plusd1_type;
   char *drive_plusd2_type;
-   int elastic_frames;
    int embed_snapshot;
    int emulation_speed;
    int fastload;

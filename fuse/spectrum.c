@@ -123,10 +123,9 @@ static module_info_t module_info = {
    keyboard once an update is paced by that instead, as some games' loops
    don't show their updates at all.
 
-   Settings: settings_current.elastic_frames turns this on. With a target
-   frame rate as well (settings_current.game_rate, --force-frame-rate), each
-   game gets whichever of elastic frames and the governor suits it, held to
-   the target rate; without one, it's plain elastic frames.
+   Settings: a target frame rate (settings_current.game_rate,
+   --force-frame-rate) turns this on: each game gets whichever of elastic
+   frames and the governor suits it, held to the target rate. 0 is off.
 
    settings_current.game_speed_dynamic (on by default) keeps all of this
    under review as the game runs: the way of pacing it is decided again
@@ -272,7 +271,7 @@ static struct {
   int stretch_scans;                /* keyboard scans since it started */
   unsigned long long frame_beep;    /* time playing the beeper this frame */
   libspectrum_dword frame_length;   /* the frame just ended, if not normal */
-  /* Interrupts since the game's last update ended (see elastic_period()) */
+  /* Interrupts since the game's last update ended */
   int busy_frames;
   /* Safety net */
   int misses, suspended;
@@ -449,12 +448,11 @@ dynamic( void )
   return settings_current.game_speed_dynamic;
 }
 
-/* The target frame rate, if there is one (only with elastic frames on) */
+/* The target frame rate, or 0 when game speed is off */
 static int
 target_rate( void )
 {
-  return settings_current.elastic_frames && settings_current.game_rate > 0 ?
-         settings_current.game_rate : 0;
+  return settings_current.game_rate > 0 ? settings_current.game_rate : 0;
 }
 
 static int
@@ -466,7 +464,7 @@ use_governor( void )
 static int
 use_elastic( void )
 {
-  return settings_current.elastic_frames && !use_governor();
+  return target_rate() > 0 && !use_governor();
 }
 
 /* Not while a recording plays back, a tape loads or the debugger runs */
@@ -477,17 +475,12 @@ speed_allowed( void )
          debugger_mode == DEBUGGER_MODE_INACTIVE;
 }
 
-/* The fewest frames between updates: from the target rate, or a default for
-   the way the game waits (a game that HALTs starts its next update at the
-   interrupt that wakes it, so 1; one that waits round its main loop needs an
-   interrupt after finishing before it starts again, so 2) */
+/* The fewest frames between updates, from the target rate */
 static int
-elastic_period( int default_period )
+elastic_period( void )
 {
-  int period;
+  int period = (int)( frames_per_second() / target_rate() + 0.5 );
 
-  if( !target_rate() ) return default_period;
-  period = (int)( frames_per_second() / target_rate() + 0.5 );
   return period < 1 ? 1 : period;
 }
 
@@ -1580,9 +1573,11 @@ spectrum_game_speed_state_restore( const void *buffer, size_t length )
    moving it doesn't matter), and their settings kept in a small text file
    next to Fuse's own configuration, one line per game:
 
-     <fingerprint> <target frame rate> <file name>
+     <fingerprint> <target frame rate>[s] <file name>
 
-   Only games with elastic frames on are listed. The rules:
+   where the "s" (for static) marks a game with dynamic game speed off.
+   Only games with a target frame rate (game speed on) are listed. The
+   rules:
 
    - Loading a listed file, by any route, applies its settings.
    - Loading a snapshot, or opening a file that resets the machine to load
@@ -1594,8 +1589,8 @@ spectrum_game_speed_state_restore( const void *buffer, size_t length )
      a game on tape or disk stays current while that media is inserted, so
      resetting and loading it again keeps its settings.
    - Changing Options -> Game Speed while a game is current saves it for
-     that game (or removes it, if elastic frames is now off).
-   - Saving a snapshot with elastic frames on lists the snapshot too.
+     that game (or removes it, if game speed is now off).
+   - Saving a snapshot with game speed on lists the snapshot too.
 
    The normal settings are kept aside while a game's are in use, and put
    back for any write of Fuse's configuration, so a game's settings never
@@ -1607,6 +1602,7 @@ spectrum_game_speed_state_restore( const void *buffer, size_t length )
 typedef struct gamespeed_entry {
   char fingerprint[ 17 ];
   int fps;
+  int dynamic;                          /* dynamic game speed */
   char name[ GAMESPEED_NAME_LENGTH ];
 } gamespeed_entry;
 
@@ -1620,8 +1616,10 @@ static int gamespeed_reset_pending = 0;
 static char gamespeed_game_fingerprint[ 17 ];
 static char gamespeed_game_name[ GAMESPEED_NAME_LENGTH ];
 
-static int gamespeed_base_elastic = 0, gamespeed_base_rate = 0;
-static int gamespeed_writing = 0, gamespeed_saved_elastic, gamespeed_saved_rate;
+static int gamespeed_base_rate = 0;
+static int gamespeed_base_dynamic = 1;
+static int gamespeed_writing = 0, gamespeed_saved_rate;
+static int gamespeed_saved_dynamic;
 
 void
 spectrum_gamespeed_fingerprint( const unsigned char *buffer, size_t length,
@@ -1646,7 +1644,7 @@ gamespeed_path( void )
 
   /* No config directory (the libretro core has none: its per-game settings
      are the frontend's per-game core option overrides) means no per-game
-     file, rather than one at the root of the current drive */
+     settings at all, rather than a file at the root of the current drive */
   if( !dir || !*dir ) return NULL;
   snprintf( path, sizeof( path ), "%s" FUSE_DIR_SEP_STR "%s", dir,
             GAMESPEED_FILE_NAME );
@@ -1692,6 +1690,7 @@ gamespeed_add( const char *fingerprint )
 
   entry = &gamespeed_entries[ gamespeed_count++ ];
   memset( entry, 0, sizeof( *entry ) );
+  entry->dynamic = 1;
   snprintf( entry->fingerprint, sizeof( entry->fingerprint ), "%s",
             fingerprint );
   return entry;
@@ -1712,21 +1711,25 @@ gamespeed_load( void )
 
   while( fgets( line, sizeof( line ), f ) ) {
     char fingerprint[ 17 ];
-    int fps, used = 0;
+    int fps, used = 0, dynamic = 1;
     gamespeed_entry *entry;
     char *name;
     size_t n;
 
     if( line[0] == '#' ) continue;
-    if( sscanf( line, " %16[0-9a-fA-F] %d %n", fingerprint, &fps, &used ) < 2 )
+    if( sscanf( line, " %16[0-9a-fA-F] %d%n", fingerprint, &fps, &used ) < 2 )
       continue;
-    if( strlen( fingerprint ) != 16 || fps < 0 ) continue;
+    /* "s" straight after the rate: dynamic game speed off ("static") */
+    if( line[ used ] == 's' || line[ used ] == 'S' ) { dynamic = 0; used++; }
+    while( line[ used ] == ' ' || line[ used ] == '\t' ) used++;
+    if( strlen( fingerprint ) != 16 || fps <= 0 ) continue;
 
     entry = gamespeed_find( fingerprint );
     if( !entry ) entry = gamespeed_add( fingerprint );
     if( !entry ) break;
 
     entry->fps = fps;
+    entry->dynamic = dynamic;
     name = line + used;
     n = strlen( name );
     while( n && ( name[ n - 1 ] == '\n' || name[ n - 1 ] == '\r' ) )
@@ -1754,11 +1757,13 @@ gamespeed_save( void )
 
   fprintf( f, "# Fuse per-game Game Speed settings: written by Fuse, but you"
               " can edit it.\n"
-              "# <fingerprint of the file> <target frame rate, 0 = none>"
-              " <file name>\n" );
+              "# <fingerprint of the file> <target frame rate>"
+              "[s if dynamic game speed is off] <file name>\n" );
   for( i = 0; i < gamespeed_count; i++ )
-    fprintf( f, "%s %d %s\n", gamespeed_entries[ i ].fingerprint,
-             gamespeed_entries[ i ].fps, gamespeed_entries[ i ].name );
+    fprintf( f, "%s %d%s %s\n", gamespeed_entries[ i ].fingerprint,
+             gamespeed_entries[ i ].fps,
+             gamespeed_entries[ i ].dynamic ? "" : "s",
+             gamespeed_entries[ i ].name );
   fclose( f );
 }
 
@@ -1779,15 +1784,15 @@ gamespeed_remove( const char *fingerprint )
 static void
 gamespeed_keep_base( void )
 {
-  gamespeed_base_elastic = settings_current.elastic_frames;
   gamespeed_base_rate = settings_current.game_rate;
+  gamespeed_base_dynamic = settings_current.game_speed_dynamic;
 }
 
 static void
 gamespeed_restore_base( void )
 {
-  settings_current.elastic_frames = gamespeed_base_elastic;
   settings_current.game_rate = gamespeed_base_rate;
+  settings_current.game_speed_dynamic = gamespeed_base_dynamic;
 }
 
 static void
@@ -1812,14 +1817,18 @@ spectrum_gamespeed_media( const char *fingerprint, const char *filename,
 {
   gamespeed_entry *entry;
 
+  /* Without per-game settings, the settings are left entirely alone: no
+     game ever becomes current, so nothing is set aside or put back */
+  if( !gamespeed_path() ) return;
+
   gamespeed_load();
   entry = gamespeed_find( fingerprint );
 
   if( entry ) {
     if( !gamespeed_game_active ) gamespeed_keep_base();
     gamespeed_become_current( fingerprint, filename, snapshot );
-    settings_current.elastic_frames = 1;
     settings_current.game_rate = entry->fps;
+    settings_current.game_speed_dynamic = entry->dynamic;
   } else if( resets || !gamespeed_game_active || gamespeed_reset_pending ) {
     /* A new game we don't know: the normal settings */
     if( gamespeed_game_active ) gamespeed_restore_base();
@@ -1858,11 +1867,12 @@ spectrum_gamespeed_dialog_done( void )
   if( !gamespeed_game_active ) return;    /* the normal settings changed */
 
   gamespeed_load();
-  if( settings_current.elastic_frames ) {
+  if( settings_current.game_rate > 0 ) {
     gamespeed_entry *entry = gamespeed_find( gamespeed_game_fingerprint );
     if( !entry ) entry = gamespeed_add( gamespeed_game_fingerprint );
     if( !entry ) return;
     entry->fps = settings_current.game_rate;
+    entry->dynamic = settings_current.game_speed_dynamic;
     snprintf( entry->name, sizeof( entry->name ), "%s", gamespeed_game_name );
   } else {
     gamespeed_remove( gamespeed_game_fingerprint );
@@ -1870,7 +1880,7 @@ spectrum_gamespeed_dialog_done( void )
   gamespeed_save();
 }
 
-/* A snapshot has been saved: with elastic frames on, list it too */
+/* A snapshot has been saved: with game speed on, list it too */
 void
 spectrum_gamespeed_snapshot_saved( const unsigned char *buffer, size_t length,
                                    const char *filename )
@@ -1878,7 +1888,8 @@ spectrum_gamespeed_snapshot_saved( const unsigned char *buffer, size_t length,
   char fingerprint[ 17 ];
   gamespeed_entry *entry;
 
-  if( !buffer || !settings_current.elastic_frames ) return;
+  if( !buffer || settings_current.game_rate <= 0 || !gamespeed_path() )
+    return;
 
   gamespeed_load();
   spectrum_gamespeed_fingerprint( buffer, length, fingerprint );
@@ -1886,6 +1897,7 @@ spectrum_gamespeed_snapshot_saved( const unsigned char *buffer, size_t length,
   if( !entry ) entry = gamespeed_add( fingerprint );
   if( !entry ) return;
   entry->fps = settings_current.game_rate;
+  entry->dynamic = settings_current.game_speed_dynamic;
   snprintf( entry->name, sizeof( entry->name ), "%s",
             gamespeed_basename( filename ) );
   gamespeed_save();
@@ -1899,12 +1911,12 @@ spectrum_gamespeed_config_write( int starting )
   if( starting ) {
     gamespeed_writing = gamespeed_game_active;
     if( !gamespeed_writing ) return;
-    gamespeed_saved_elastic = settings_current.elastic_frames;
     gamespeed_saved_rate = settings_current.game_rate;
+    gamespeed_saved_dynamic = settings_current.game_speed_dynamic;
     gamespeed_restore_base();
   } else if( gamespeed_writing ) {
-    settings_current.elastic_frames = gamespeed_saved_elastic;
     settings_current.game_rate = gamespeed_saved_rate;
+    settings_current.game_speed_dynamic = gamespeed_saved_dynamic;
     gamespeed_writing = 0;
   }
 }
@@ -1975,7 +1987,7 @@ frame_keep_running( libspectrum_dword now, struct frame_end *end )
       end->how = 'W';
     } else if( elastic.stretch_scans ) {
       end->how = 'K';
-    } else if( since >= ( elastic_period( 1 ) - 0.5 ) * frame &&
+    } else if( since >= ( elastic_period() - 0.5 ) * frame &&
                now < limit && !key_update_overrun() ) {
       if( !beeper_playing( now ) ) return 1;
       end->how = 'B';
@@ -2000,7 +2012,7 @@ frame_keep_running( libspectrum_dword now, struct frame_end *end )
       end->how = 'K';         /* reading the keys again: a new update */
     } else if( game_busy() &&
                ( elastic.stretching ||
-                 elastic.busy_frames >= elastic_period( 2 ) ) &&
+                 elastic.busy_frames >= elastic_period() ) &&
                now < limit && !update_overrun() ) {
       if( !beeper_playing( now ) ) return 1;
       end->how = 'B';         /* playing a tune */
@@ -2029,7 +2041,7 @@ frame_keep_running( libspectrum_dword now, struct frame_end *end )
   }
 
   /* This update hasn't used up its period yet: let the interrupt go */
-  if( !elastic.stretching && elastic.busy_frames < elastic_period( 1 ) - 1 )
+  if( !elastic.stretching && elastic.busy_frames < elastic_period() - 1 )
     return 0;
 
   if( !elastic.stretching ) cpu_wait_reset();
@@ -2165,7 +2177,7 @@ spectrum_frame( void )
      the next frame's audio) */
   time_base += frame_length;
   spectrum_loop_detect_active =
-    loop_trace != NULL || settings_current.elastic_frames;
+    loop_trace != NULL || target_rate() > 0;
   {
     libspectrum_dword limit =
       machine_current->timings.tstates_per_frame *

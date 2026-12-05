@@ -33,7 +33,6 @@
 
 emulation_speed, numeric, 100,, speed
 frame_rate, numeric, 1,, rate
-elastic_frames, boolean, 0
 game_rate, numeric, 0,, force-frame-rate
 game_speed_dynamic, boolean, 1
 

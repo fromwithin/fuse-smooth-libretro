@@ -324,11 +324,6 @@ sound_audio_position( void )
   return audio_position;
 }
 
-/* While elastic frames are stretching a frame, sound events happen past the
-   point where this frame's audio ends. Rather than let them pile up in the
-   buffer (a little more every frame), move them to the end of the frame.
-   Beeper sound made during the stretch is lost, but the speaker and AY end
-   the frame in the right state. */
 /* The audio clock for this frame: machine tstates, squeezed if the
    frame-rate governor has made the frame longer than normal */
 static libspectrum_dword
@@ -356,6 +351,12 @@ sound_machine_time( libspectrum_dword clock_time )
   return clock_time;
 }
 
+/* A machine time on this frame's audio clock. While elastic frames are
+   stretching a frame, sound events happen past the point where this frame's
+   audio ends. Rather than let them pile up in the buffer (a little more
+   every frame), move them to the end of the frame. Beeper sound made during
+   the stretch is lost, but the speaker and AY end the frame in the right
+   state. */
 static libspectrum_dword
 sound_elastic_time( libspectrum_dword frame_time )
 {

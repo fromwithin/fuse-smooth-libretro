@@ -646,24 +646,15 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
       "100"
    },
    {
-      "fuse_elastic_frames",
-      "Game Speed > Elastic Frames (reduce slowdown)",
-      "Elastic Frames (reduce slowdown)",
-      "When a game's update takes longer than a frame, let the frame run on until the update is done instead of the game waiting a whole extra frame for the next interrupt. Games that slow down when the screen is busy keep their speed; games that never slow down are not affected. Off when a tape is playing, during RZX playback and in the debugger.",
-      NULL,
-      "speed",
-      { CORE_OPTION_VALUE_LIST_ENABLED_DISABLED },
-      "disabled"
-   },
-   {
       "fuse_game_rate",
       "Game Speed > Target Frame Rate",
       "Target Frame Rate",
-      "With Elastic Frames on: make the game update at this many frames per second, lengthening or shortening frames to suit, for games whose speed varies with how much is on the screen. The sound follows the game's speed. Off leaves Elastic Frames to remove the slowdown only.",
+      "Make the game update at this many frames per second, for games whose speed varies with how much is on the screen. Games that wait for the 50 Hz interrupt get elastic frames: when an update runs past the end of a frame, the frame is lengthened until it finishes, so the game doesn't miss the next interrupt. Games that don't are given more or less CPU time a frame to suit. Set it to the speed the game runs at when the screen is quiet (often 25 or 50 fps; Hard Drivin' 5). The sound follows the game's speed. Suspended while a tape is playing, during RZX playback and in the debugger. Off plays games at their original speed.",
       NULL,
       "speed",
       {
          { "off", NULL },
+         { "4", "4 fps" },
          { "5", "5 fps" },
          { "6", "6 fps" },
          { "8", "8 fps" },
@@ -689,7 +680,7 @@ static struct retro_core_option_v2_definition core_option_definitions[] = {
       "fuse_game_speed_dynamic",
       "Game Speed > Dynamic Frame Method",
       "Dynamic Frame Method",
-      "With Elastic Frames on: keep checking how the game runs, and change the way it is paced when that changes, holding the speed-up back while the game seems to be doing something other than its usual updates (a long pause, a tune, a much longer update than usual). Disabled fixes the way of pacing the game once it has first been worked out, a few seconds after the game starts, and never holds the speed-up back: try it for a game that still slows down in places, such as a 3D game that is slow to draw some rooms.",
+      "With a target frame rate set: keep checking how the game runs, and change the way it is paced when that changes, holding the speed-up back while the game seems to be doing something other than its usual updates (a long pause, a tune, a much longer update than usual). Disabled fixes the way of pacing the game once it has first been worked out, a few seconds after the game starts, and never holds the speed-up back: try it for a game that still slows down in places, such as a 3D game that is slow to draw some rooms.",
       NULL,
       "speed",
       { CORE_OPTION_VALUE_LIST_ENABLED_DISABLED },
@@ -1102,8 +1093,7 @@ static const struct retro_variable core_vars[] =
    { "fuse_speaker_type", "Speaker Type; tv speaker|beeper|unfiltered|automatic" },
    { "fuse_ay_stereo_separation", "AY Stereo Separation; none|acb|abc" },
    { "fuse_turbosound", "TurboSound (2x AY-8910); disabled|enabled" },
-   { "fuse_elastic_frames", "Elastic Frames (reduce slowdown); disabled|enabled" },
-   { "fuse_game_rate", "Target Frame Rate; off|5|6|8|10|12|13|15|16|17|20|25|30|35|40|45|50|60" },
+   { "fuse_game_rate", "Target Frame Rate; off|4|5|6|8|10|12|13|15|16|17|20|25|30|35|40|45|50|60" },
    { "fuse_game_speed_dynamic", "Dynamic Frame Method; enabled|disabled" },
    { "fuse_issue2", "Issue 2 Keyboard; disabled|enabled" },
    { "fuse_fuller_box", "Fuller Box; disabled|enabled" },
@@ -1402,7 +1392,6 @@ int update_variables(int force)
 
    // Game speed. spectrum.c reads these at every frame end, so a change
    // takes effect from the next frame without a reset.
-   settings_current.elastic_frames = coreopt(env_cb, core_vars, "fuse_elastic_frames", NULL) == 1;
    {
       const char* value;
       int option = coreopt(env_cb, core_vars, "fuse_game_rate", &value);
