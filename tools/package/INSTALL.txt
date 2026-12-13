@@ -1,0 +1,29 @@
+Fuse Smooth 1.10.1-smooth.1 - libretro core
+
+The core file is fuse_smooth_libretro.so (Linux), fuse_smooth_libretro.dll
+(Windows) or fuse_smooth_libretro_android.so (Android).
+
+Installing in RetroArch
+-----------------------
+1. Main Menu > Load Core > Install or Restore a Core, and pick the core
+   file. (Or copy it into RetroArch's cores folder yourself: Settings >
+   Directory > Cores shows where that is.)
+2. Copy fuse_smooth_libretro.info into RetroArch's core info folder
+   (Settings > Directory > Core Info) and restart RetroArch, so that the
+   core is listed by name with its licence and firmware. On Android that
+   folder is private to RetroArch: point Settings > Directory > Core Info at
+   a folder you can write to, run Online Updater > Update Core Info Files to
+   fill it, then copy the file in.
+3. Load Core > Fuse Smooth, then Load Content.
+
+Android: use the arm64-v8a core with 64-bit RetroArch (most devices), and
+armeabi-v7a with 32-bit RetroArch. Requires Android 5.0 or later.
+
+Game speed: Quick Menu > Core Options > Game Speed. Keep a setting for one
+game with Manage Core Options > Save Game Options.
+
+Spectrum 48K/128K/+2/+2A/+3 ROMs are built in. Pentagon, Scorpion and other
+models need their ROMs in RetroArch's system/fuse/ (or system/) folder, as
+listed in fuse_smooth_libretro.info.
+
+Source code: https://github.com/fromwithin/fuse-smooth-libretro
