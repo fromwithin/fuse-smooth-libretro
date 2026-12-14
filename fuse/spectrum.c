@@ -1716,7 +1716,7 @@ gamespeed_load( void )
   if( !f ) {
     /* On Windows, gamespeed_save() removes the old file before renaming
        the new one: if it got no further, the settings are in the new one */
-    char temp[ PATH_MAX ];
+    char temp[ PATH_MAX + 4 ];
     snprintf( temp, sizeof( temp ), "%s.tmp", path );
     f = fopen( temp, "r" ); if( !f ) return;
   }
@@ -1759,18 +1759,13 @@ static void
 gamespeed_save( void )
 {
   const char *path = gamespeed_path();
-  char temp[ PATH_MAX ];
+  char temp[ PATH_MAX + 4 ];             /* gamespeed_path() + ".tmp" */
   FILE *f;
   size_t i;
   int error = 0;
 
   if( !path ) return;
-  if( snprintf( temp, sizeof( temp ), "%s.tmp", path ) >=
-      (int)sizeof( temp ) ) {
-    ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
-              path );
-    return;
-  }
+  snprintf( temp, sizeof( temp ), "%s.tmp", path );
 
   f = fopen( temp, "w" );
   if( !f ) {
