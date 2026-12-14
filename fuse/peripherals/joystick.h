@@ -70,8 +70,8 @@ typedef enum joystick_button {
    pressed */
 int joystick_press( int which, joystick_button button, int press );
 
-/* Change joystick <which> (0 or 1) to <type>, moving any buttons held
-   over to it */
+/* Change joystick <which> (0, 1 or JOYSTICK_KEYBOARD) to <type>, moving
+   any buttons held over to it */
 void joystick_set_type( int which, joystick_type_t type );
 
 /* Interface-specific read functions */

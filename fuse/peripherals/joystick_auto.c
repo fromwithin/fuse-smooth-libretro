@@ -30,6 +30,7 @@
 #include "joystick_auto.h"
 #include "memory_pages.h"
 #include "module.h"
+#include "periph.h"
 #include "peripherals/disk/beta.h"
 #include "rzx.h"
 #include "settings.h"
@@ -40,7 +41,7 @@
 int joystick_auto_active = 0;
 int joystick_auto_changed = 0;
 
-static int on[ 2 ];
+static int on[ JOYSTICK_KEYBOARD + 1 ];
 static struct input_detector detector;
 
 /* FUSE_INPUT_TRACE: a log of each window, for bug reports */
@@ -76,46 +77,71 @@ joystick_auto_reset( int hard_reset GCC_UNUSED )
 static int
 current( int which )
 {
-  return which ? settings_current.joystick_2_output
-               : settings_current.joystick_1_output;
+  switch( which ) {
+  case 0: return settings_current.joystick_1_output;
+  case 1: return settings_current.joystick_2_output;
+  default: return settings_current.joystick_keyboard_output;
+  }
+}
+
+/* The detector's player: 2 for joystick 2, 1 for the others */
+static input_detect_type
+choice( int which )
+{
+  return input_detect_choice( &detector, which == 1 ? 1 : 0 );
+}
+
+/* Change joystick <which> to <type>. A Kempston needs the interface, which
+   is switched on if it's off; <running>: with the machine running, so it
+   can be added straight away (otherwise the machine's own start does it) */
+static void
+change( int which, joystick_type_t type, int running )
+{
+  if( type == JOYSTICK_TYPE_KEMPSTON && !settings_current.joy_kempston ) {
+    settings_current.joy_kempston = 1;
+    if( running ) periph_update();
+  }
+  joystick_set_type( which, type );
 }
 
 /* Give joystick <which> the detector's choice, if it has one */
 static void
 apply_choice( int which )
 {
-  input_detect_type type = input_detect_choice( &detector, which );
+  input_detect_type type = choice( which );
 
   if( type == INPUT_DETECT_NONE ) return;
   if( type == INPUT_DETECT_FULLER && !settings_current.fuller ) return;
   if( current( which ) == (int)type ) return;
 
-  joystick_set_type( which, (joystick_type_t)type );
+  change( which, (joystick_type_t)type, 1 );
   joystick_auto_changed |= 1 << which;
 }
 
 void
 joystick_auto_set( int which, int auto_on )
 {
-  if( which != 0 && which != 1 ) return;
+  if( which < 0 || which > JOYSTICK_KEYBOARD ) return;
   auto_on = !!auto_on;
   if( on[ which ] == auto_on ) return;
 
   on[ which ] = auto_on;
-  joystick_auto_active = on[ 0 ] || on[ 1 ];
+  joystick_auto_active = on[ 0 ] || on[ 1 ] || on[ JOYSTICK_KEYBOARD ];
 
+  /* Until the detector knows, a Kempston (but joystick 2 is left alone:
+     it only changes for a game on Interface 2 for two players) */
   if( auto_on ) {
-    if( input_detect_choice( &detector, which ) != INPUT_DETECT_NONE )
+    if( choice( which ) != INPUT_DETECT_NONE )
       apply_choice( which );
-    else if( which == 0 )
-      joystick_set_type( which, JOYSTICK_TYPE_KEMPSTON );
+    else if( which != 1 )
+      change( which, JOYSTICK_TYPE_KEMPSTON, 0 );
   }
 }
 
 int
 joystick_auto_get( int which )
 {
-  return ( which == 0 || which == 1 ) ? on[ which ] : 0;
+  return ( which >= 0 && which <= JOYSTICK_KEYBOARD ) ? on[ which ] : 0;
 }
 
 /* Times the game's reads say nothing about its joystick: a tape loading,
@@ -180,6 +206,6 @@ joystick_auto_frame( void )
   trace_window( &w );
 
   if( w.changed )
-    for( which = 0; which < 2; which++ )
+    for( which = 0; which <= JOYSTICK_KEYBOARD; which++ )
       if( on[ which ] ) apply_choice( which );
 }

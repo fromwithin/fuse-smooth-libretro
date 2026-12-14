@@ -67,10 +67,10 @@ static libspectrum_byte timex1_value;
 static libspectrum_byte timex2_value;
 static libspectrum_byte fuller_value;
 
-/* Buttons held on joysticks 1 and 2, as bits by joystick_button, so that
-   joystick_set_type() can let go of them as the old type and press them
-   again as the new one */
-static int held[ 2 ];
+/* Buttons held on joysticks 1 and 2 and the keyboard joystick, as bits by
+   joystick_button, so that joystick_set_type() can let go of them as the
+   old type and press them again as the new one */
+static int held[ 3 ];
 
 /* The names of the joysticks we can emulate. Order must correspond to
    that of joystick.h:joystick_type_t */
@@ -185,7 +185,7 @@ joystick_press( int which, joystick_button button, int press )
     return 0;
   }
 
-  if( which == 0 || which == 1 ) {
+  if( which >= 0 && which <= JOYSTICK_KEYBOARD ) {
     if( press ) held[ which ] |= 1 << button;
     else held[ which ] &= ~( 1 << button );
   }
@@ -256,8 +256,8 @@ joystick_press( int which, joystick_button button, int press )
   fuse_abort();
 }
 
-/* Change joystick <which> (0 or 1) to <type>, moving any buttons held
-   over to it */
+/* Change joystick <which> (0, 1 or JOYSTICK_KEYBOARD) to <type>, moving
+   any buttons held over to it */
 void
 joystick_set_type( int which, joystick_type_t type )
 {
@@ -266,6 +266,8 @@ joystick_set_type( int which, joystick_type_t type )
   switch( which ) {
   case 0: output = &settings_current.joystick_1_output; break;
   case 1: output = &settings_current.joystick_2_output; break;
+  case JOYSTICK_KEYBOARD:
+    output = &settings_current.joystick_keyboard_output; break;
   default: return;
   }
   if( *output == (int)type ) return;

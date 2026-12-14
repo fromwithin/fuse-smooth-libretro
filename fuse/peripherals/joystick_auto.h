@@ -22,22 +22,27 @@
 
 #include "libspectrum.h"
 
-/* Joysticks 1 and 2 can be set to auto: then the input detector
-   (input_detect.c) watches the ports the game reads, and the joystick is
-   changed to whichever type the game is reading. Until it knows, a
-   joystick on auto is a Kempston, the commonest. */
+/* Joysticks 1 and 2 and the keyboard joystick can be set to auto: then the
+   input detector (input_detect.c) watches the ports the game reads, and
+   the joystick is changed to whichever type the game is reading. Joystick
+   1 and the keyboard joystick take the detector's choice for player 1, and
+   joystick 2 its choice for player 2 (only ever Sinclair 2, for a game on
+   Interface 2 for two players). Until it knows, joystick 1 or the keyboard
+   joystick on auto is a Kempston, the commonest; and the Kempston
+   interface is switched on when one is chosen. */
 
 /* Non-zero while a joystick is on auto: readport() and the frame end tell
    us about the game then */
 extern int joystick_auto_active;
 
-/* Bits for joysticks 1 and 2 whose type auto has changed, for the UI to
-   say so and clear */
+/* Bits (1 << which) for joysticks whose type auto has changed, for the UI
+   to say so and clear */
 extern int joystick_auto_changed;
 
 void joystick_auto_init( void );
 
-/* Put joystick <which> (0 or 1) on auto, or take it off */
+/* Put joystick <which> (0, 1 or JOYSTICK_KEYBOARD) on auto, or take it
+   off */
 void joystick_auto_set( int which, int on );
 int joystick_auto_get( int which );
 

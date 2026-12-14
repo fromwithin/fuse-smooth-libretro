@@ -107,10 +107,13 @@ In brief:
 
 ## Auto joystick
 
-A joystick set to auto (core: the **Auto Joystick** port device, ports 1
-and 2) takes the type of whichever joystick the game reads, so nobody has to
-know whether a game wants Kempston, Sinclair or Cursor. It's a Kempston
-until the game shows otherwise.
+A joystick set to auto (core: the **Auto Joystick** port device on any
+port; desktop: the Auto joystick type option, for joysticks 1 and 2 and the
+keyboard joystick) takes the type of whichever joystick the game reads, so
+nobody has to know whether a game wants Kempston, Sinclair or Cursor. It's
+a Kempston until the game shows otherwise (joystick 2 is left alone: it
+only changes to Sinclair 2 for a two-player Interface 2 game), and the
+Kempston interface is switched on when it's needed.
 
 - `input_detect.c` (shared, like `loop_detect.c`) is given the ports the CPU
   reads and the frame ends, and memory to look at. Each window (a second)

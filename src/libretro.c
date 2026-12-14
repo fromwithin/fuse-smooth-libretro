@@ -1468,6 +1468,19 @@ static int get_joystick(unsigned device)
    return 0;
 }
 
+// The type a port on Auto Joystick has now
+static int auto_joystick_type(unsigned port)
+{
+   switch (port)
+   {
+      case 0: return settings_current.joystick_1_output;
+      case 1: return settings_current.joystick_2_output;
+      case 2: return settings_current.joystick_keyboard_output;
+   }
+
+   return 0;
+}
+
 #ifdef GIT_VERSION
 static char version[] = PACKAGE_VERSION " " GIT_VERSION;
 #else
@@ -2766,9 +2779,8 @@ void retro_run(void)
       int port;
       for (port = 0; port < MAX_PADS; port++) {
          int joystick_type = get_joystick(input_devices[port]);
-         if (input_devices[port] == RETRO_DEVICE_AUTO_JOYSTICK && port < 2)
-            joystick_type = port ? settings_current.joystick_2_output
-                                 : settings_current.joystick_1_output;
+         if (input_devices[port] == RETRO_DEVICE_AUTO_JOYSTICK)
+            joystick_type = auto_joystick_type(port);
          if (joystick_type != 0) {
             char title[80];
             snprintf(title, sizeof(title), "Port %d set as %s joystick", port + 1,
@@ -2783,15 +2795,13 @@ void retro_run(void)
    if (joystick_auto_changed)
    {
       int port;
-      for (port = 0; port < 2; port++)
+      for (port = 0; port < MAX_PADS; port++)
       {
          if (joystick_auto_changed & (1 << port))
          {
             char title[80];
-            int type = port ? settings_current.joystick_2_output
-                            : settings_current.joystick_1_output;
             snprintf(title, sizeof(title), "Port %d: %s joystick (auto)",
-               port + 1, libspectrum_joystick_name(type));
+               port + 1, libspectrum_joystick_name(auto_joystick_type(port)));
             Retro_Msg(title);
          }
       }
@@ -3046,8 +3056,8 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
       return;
    }
 
-   // Auto only works on ports 1 and 2 (Fuse's joysticks 1 and 2); on
-   // port 3 it's the keyboard joystick, as the other joystick types are
+   // Ports 1 and 2 are Fuse's joysticks 1 and 2, and port 3 its keyboard
+   // joystick (JOYSTICK_KEYBOARD), as for the other joystick types
    joystick_auto_set(port, device == RETRO_DEVICE_AUTO_JOYSTICK);
 
    switch (device)
