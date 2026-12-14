@@ -1315,10 +1315,10 @@ window_end( void )
 
   trace_window( cand, ncand, top, same );
 
-  if( cand[ 0 ] ) {
-    detect.last_to = cand[ 0 ]->to;
-    detect.last_from = cand[ 0 ]->from;
-  }
+  /* Two windows running means adjacent ones: a window with no winner
+     forgets the last one. 0 can't match, as a winner's jump goes backward */
+  detect.last_to = cand[ 0 ] ? cand[ 0 ]->to : 0;
+  detect.last_from = cand[ 0 ] ? cand[ 0 ]->from : 0;
 
   /* Start the next window */
   memset( detect.table, 0, sizeof( detect.table ) );
