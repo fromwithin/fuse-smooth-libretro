@@ -55,6 +55,7 @@ check savestates and reloading. Its options are at the top of the file.
 ```sh
 tools/regress.sh OLD.so NEW.so   # compare two x86-64 Linux cores
 tools/armmatrix.sh               # compare x86-64 with arm64 and armv7 under QEMU
+tools/loopdetect.sh              # the loop detector's trace tests
 ```
 
 Both run the cases in `cases.sh` and compare output line for line, so they
