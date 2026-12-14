@@ -215,7 +215,8 @@ static module_info_t module_info = {
    a title screen into the game, say), not while the game draws a new room */
 #define FIXED_LOOP_STOPPED_WINDOWS 10
 
-/* Counted by writebyte(): CPU writes to memory, and to the screen */
+/* Counted by writebyte(), while spectrum_loop_detect_active: CPU writes to
+   memory, and to the screen */
 libspectrum_dword spectrum_cpu_writes = 0;
 libspectrum_dword spectrum_screen_writes = 0;
 
@@ -596,7 +597,11 @@ static int
 cpu_waiting( void )
 {
   libspectrum_word pc = z80.pc.w;
-  int wrote = spectrum_cpu_writes != elastic.last_writes;
+  /* writebyte() only counts while spectrum_loop_detect_active, which is
+     set at the end of each frame: in the first frame with game speed on,
+     we can't tell, so don't take it for waiting */
+  int wrote = !spectrum_loop_detect_active ||
+              spectrum_cpu_writes != elastic.last_writes;
 
   elastic.last_writes = spectrum_cpu_writes;
 
@@ -1707,7 +1712,14 @@ gamespeed_load( void )
   gamespeed_loaded = 1;
 
   path = gamespeed_path(); if( !path ) return;
-  f = fopen( path, "r" ); if( !f ) return;
+  f = fopen( path, "r" );
+  if( !f ) {
+    /* On Windows, gamespeed_save() removes the old file before renaming
+       the new one: if it got no further, the settings are in the new one */
+    char temp[ PATH_MAX ];
+    snprintf( temp, sizeof( temp ), "%s.tmp", path );
+    f = fopen( temp, "r" ); if( !f ) return;
+  }
 
   while( fgets( line, sizeof( line ), f ) ) {
     char fingerprint[ 17 ];
@@ -1740,31 +1752,56 @@ gamespeed_load( void )
   fclose( f );
 }
 
+/* Write the file under another name and only put it in place of the old
+   one once it's all written, so a full disk or a crash part way through
+   can't lose everyone's settings */
 static void
 gamespeed_save( void )
 {
   const char *path = gamespeed_path();
+  char temp[ PATH_MAX ];
   FILE *f;
   size_t i;
+  int error = 0;
 
   if( !path ) return;
-  f = fopen( path, "w" );
-  if( !f ) {
+  if( snprintf( temp, sizeof( temp ), "%s.tmp", path ) >=
+      (int)sizeof( temp ) ) {
     ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
               path );
     return;
   }
 
-  fprintf( f, "# Fuse per-game Game Speed settings: written by Fuse, but you"
-              " can edit it.\n"
-              "# <fingerprint of the file> <target frame rate>"
-              "[s if dynamic game speed is off] <file name>\n" );
-  for( i = 0; i < gamespeed_count; i++ )
-    fprintf( f, "%s %d%s %s\n", gamespeed_entries[ i ].fingerprint,
-             gamespeed_entries[ i ].fps,
-             gamespeed_entries[ i ].dynamic ? "" : "s",
-             gamespeed_entries[ i ].name );
-  fclose( f );
+  f = fopen( temp, "w" );
+  if( !f ) {
+    ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
+              temp );
+    return;
+  }
+
+  if( fprintf( f, "# Fuse per-game Game Speed settings: written by Fuse, but"
+                  " you can edit it.\n"
+                  "# <fingerprint of the file> <target frame rate>"
+                  "[s if dynamic game speed is off] <file name>\n" ) < 0 )
+    error = 1;
+  for( i = 0; i < gamespeed_count && !error; i++ )
+    if( fprintf( f, "%s %d%s %s\n", gamespeed_entries[ i ].fingerprint,
+                 gamespeed_entries[ i ].fps,
+                 gamespeed_entries[ i ].dynamic ? "" : "s",
+                 gamespeed_entries[ i ].name ) < 0 )
+      error = 1;
+  if( fclose( f ) ) error = 1;
+
+#if defined WIN32 || defined _WIN32
+  /* Windows' rename() won't replace a file. By here the new file is all
+     written, and gamespeed_load() falls back on it */
+  if( !error ) remove( path );
+#endif
+  if( error || rename( temp, path ) ) {
+    ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
+              path );
+    remove( temp );
+  }
 }
 
 static void
