@@ -40,6 +40,7 @@
 #include "machine.h"
 #include "memory_pages.h"
 #include "module.h"
+#include "peripherals/joystick_auto.h"
 #include "peripherals/printer.h"
 #include "peripherals/ula.h"
 #include "phantom_typist.h"
@@ -1655,6 +1656,7 @@ spectrum_frame_event_fn( libspectrum_dword last_tstates, int type,
 
   if( spectrum_loop_detect_active )
     loop_frame_ended( z80.halted, last_tstates );
+  if( joystick_auto_active ) joystick_auto_frame();
 
   elastic.stretching = elastic.stretch_scans = 0;
   elastic.frame_beep = 0;

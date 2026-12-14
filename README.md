@@ -66,6 +66,8 @@ There are seven types of joysticks emulated:
 1. Timex 2
 1. Fuller Joystick
 
+Users 1 and 2 can also choose **Auto Joystick**: the core watches which ports the game reads and changes the joystick to that type, showing a message when it does. Until it knows, the joystick is a Kempston. It goes by what the game reads steadily, so select the joystick in the game's menu as usual (with the on-screen keyboard if need be), and the joystick follows a second or two into the game. It can't tell when a game reads the whole keyboard (redefinable keys) or reads keys 1-5 and 6-0 for later in a way it can't follow; the joystick then stays as it was. Set the environment variable `FUSE_INPUT_TRACE` to a file name for a log of what it sees each second.
+
 Users can configure their joystick types in the input configuration on the front end. However, **fuse-libretro** allows for two joysticks at maximum so only users one and two can actually use theirs in the emulation.
 
 Users 1 and 2 can choose any of the joysticks as their device types, user 3 can only choose the Sinclair Keyboard.

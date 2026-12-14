@@ -120,6 +120,7 @@ int ui_event(void)
          case RETRO_DEVICE_TIMEX1_JOYSTICK:
          case RETRO_DEVICE_TIMEX2_JOYSTICK:
          case RETRO_DEVICE_FULLER_JOYSTICK:
+         case RETRO_DEVICE_AUTO_JOYSTICK:
             is_down |= input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT);
       }
    }
@@ -178,6 +179,7 @@ int ui_event(void)
             case RETRO_DEVICE_TIMEX1_JOYSTICK:
             case RETRO_DEVICE_TIMEX2_JOYSTICK:
             case RETRO_DEVICE_FULLER_JOYSTICK:
+            case RETRO_DEVICE_AUTO_JOYSTICK:
                is_joystick = 1;
          }
          
