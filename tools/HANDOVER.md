@@ -47,8 +47,24 @@ Hard Drivin') would help.
 ## How game speed works
 
 The design is described in the long comment at the top of the game speed
-code in `spectrum.c` (`fuse/spectrum.c` in the core); read that first. In
-brief:
+code in `spectrum.c` (`fuse/spectrum.c` in the core); read that first. The
+code is in three files, kept identical in both repositories (in `fuse/` in
+the core):
+
+- `spectrum.c`: the controller (elastic frames, the governor, choosing
+  between them, frame ends, traces), and in the core only, savestates.
+- `loop_detect.c`: the loop detector. It's given the CPU's CALLs and
+  backward jumps, and the frame ends, and knows nothing else: whether the
+  lock is held (static mode) comes in through `loop_detect_hold()`. Each
+  window it returns its best three candidates, whether the best also won
+  the window before, whether the lock moved, and how often the locked loop
+  went round; each backward jump that's the locked loop going round comes
+  back as an event. `unittests/loopdetecttest.c` replays made-up CPU traces
+  through it (`make check` on the desktop, `tools/loopdetect.sh` in the
+  core).
+- `gamespeed_pergame.c`: per-game settings (the file layer below).
+
+In brief:
 
 - **Target frame rate** (`settings_current.game_rate`, `--force-frame-rate`,
   core option `fuse_game_rate`: off or 4–60 fps). 0 is off. There used to be
@@ -69,7 +85,8 @@ brief:
   ("static") fixes the method once the lock has held for
   `KEY_MODE_SETTLE_WINDOWS` with no change pending. After that the lock only
   moves after `FIXED_LOOP_STOPPED_WINDOWS` (10) windows with the loop
-  stopped, or outward to an enclosing loop (`loop_outside_lock`). Static
+  stopped, or outward to an enclosing loop (`outside_lock` in
+  `loop_detect.c`). Static
   mode also turns off resting, the beeper and outlier resets, the overrun
   checks and the safety net, and keeps the boost across lock moves. It was
   added for Total Eclipse, which slowed for 5+ seconds entering some rooms.
@@ -79,6 +96,10 @@ brief:
   this file layer is off (no config directory), and per-game settings use
   RetroArch's **Manage Core Options → Save Game Options** instead.
 - **Savestates** carry a game speed trailer, `GAME_SPEED_STATE_VERSION` 2.
+  The loop detector, main loop and automatic mode parts are written in their
+  1.10.1-smooth.1 layout (`struct game_speed_state_detect` and the two after
+  it), so states move between that release and later cores; a change to the
+  other structures changes the size, and the trailer is then ignored.
 - **Logs** for bug reports: environment variables `FUSE_LOOP_TRACE` (once a
   second) and `FUSE_ELASTIC_TRACE` (every frame) set to file names.
 - Game speed steps aside while a tape is playing, during RZX playback and in
@@ -134,6 +155,11 @@ work there).
 - `tools/regress.sh OLD.so NEW.so` compares two Linux cores on the test
   programs in `tools/testdata/`. Run it against the previous release's core
   after any change.
+- `tools/loopdetect.sh` runs the loop detector's trace tests.
+- Setting `FUSE_LOOP_TRACE` and `FUSE_ELASTIC_TRACE` for both cores and
+  comparing the logs is a stricter check of game speed decisions than
+  `regress.sh`; testfe's `-savestate`/`-loadstate` check that one core's
+  states load in another.
 - `tools/armmatrix.sh` checks that arm64 and armv7 builds behave exactly as
   x86-64 does, under QEMU.
 - The desktop builds were checked by running them under Xvfb, and by
@@ -196,7 +222,7 @@ conflicting files:
     (`spectrum_gamespeed_fingerprint`, `spectrum_gamespeed_media`) are in
     file-opening code upstream rewrote.
   - `spectrum.c`: the reset hook (`game_speed_reset`,
-    `gamespeed_machine_reset`) beside upstream's
+    `gamespeed_machine_reset`, now in `gamespeed_pergame.c`) beside upstream's
     `keyboard_refresh_invalidate()`; keep both.
   - `fuse.h`: declarations side by side; keep both.
 - Game speed's core files (sound, timer, Z80 core, machine code) merged

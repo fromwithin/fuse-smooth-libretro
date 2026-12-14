@@ -36,6 +36,7 @@
 #include "keyboard.h"
 #include "infrastructure/startup_manager.h"
 #include "loader.h"
+#include "loop_detect.h"
 #include "machine.h"
 #include "memory_pages.h"
 #include "module.h"
@@ -79,7 +80,6 @@ static libspectrum_dword frames_since_reset;
 static libspectrum_word last_floating_bus_amstrad_value = 0xff;
 
 static void game_speed_reset( void );
-static void gamespeed_machine_reset( void );
 
 static void
 spectrum_reset( int hard_reset )
@@ -138,7 +138,10 @@ static module_info_t module_info = {
    the target rate throughout.
 
    Set FUSE_ELASTIC_TRACE and FUSE_LOOP_TRACE to file names to log what's
-   happening frame by frame and window by window. */
+   happening frame by frame and window by window.
+
+   The loop detector itself is in loop_detect.c, and per-game settings in
+   gamespeed_pergame.c. */
 
 /* How often to look at a frame that's running past its normal end */
 #define ELASTIC_CHECK_TSTATES 224
@@ -172,24 +175,11 @@ static module_info_t module_info = {
 #define GOV_MIN_BOOST 0.6
 #define GOV_PASSES 8
 
-/* Main loops remembered, to switch straight back to one (title, play...) */
-#define KNOWN_LOOPS 4
-
-/* Loops this close in stack level count as at the same level when the
-   detector compares them (a game may come back to its main loop with a
-   little more or less on the stack) */
-#define LOOP_SP_SLACK 16
-
-/* A main loop that's going round is kept unless a loop around it goes
-   round at least this often (a second) */
-#define LOOP_MIN_OUTER 3
-
 /* Updates remembered, to know how long one usually takes */
 #define UPDATE_HISTORY 8
 
-/* Loop detector */
-#define LOOP_TABLE_SIZE 1024          /* must be a power of 2 */
-#define WINDOW_FRAMES 50
+/* The loop detector's window (see loop_detect.h) */
+#define WINDOW_FRAMES LOOP_DETECT_WINDOW_FRAMES
 
 /* Keyboard and joystick reads less than this many tstates apart are one
    scan (or, if it goes on, the game polling) */
@@ -210,11 +200,6 @@ static module_info_t module_info = {
    in busy scenes it can go a few seconds without being seen to */
 #define KEY_MODE_SETTLE_WINDOWS 6
 
-/* Without dynamic game speed, once the way of pacing the game is fixed the
-   main loop is only let go after it has stopped for this many windows (from
-   a title screen into the game, say), not while the game draws a new room */
-#define FIXED_LOOP_STOPPED_WINDOWS 10
-
 /* Counted by writebyte(), while spectrum_loop_detect_active: CPU writes to
    memory, and to the screen */
 libspectrum_dword spectrum_cpu_writes = 0;
@@ -227,36 +212,18 @@ int spectrum_loop_detect_active = 0;
    go back at each frame end */
 static unsigned long long time_base = 0;
 
-struct loop_jump {
-  int used;
-  libspectrum_word from, to;
-  libspectrum_word top_depth;         /* shallowest depth seen (SP - 1) */
-  libspectrum_dword top_count;        /* times taken at that depth */
-};
 
-/* The loop detector's record of this window */
-static struct {
-  struct loop_jump table[ LOOP_TABLE_SIZE ];
-  int used;
-  int frames, halted, halted_last;
-  libspectrum_word last_to, last_from, last_sp;   /* last window's winner */
-  /* The shallowest stack level a CALL has been made at, this window and
-     last (as SP - 1, like the jump depths) */
-  libspectrum_word call_top, call_top_last;
-  int have_call_top, have_call_top_last;
-} detect;
+/* The loop detector, which finds the game's main loop and locks onto it.
+   Game speed holds the lock while the way of pacing the game is fixed
+   (automode.fixed) */
+static struct loop_detector detector;
 
-/* The game's main loop, once the detector has found it */
+/* The game's main loop, once the detector has locked onto it */
 static struct {
-  int locked;
-  libspectrum_word from, to, sp;
-  struct { int used; libspectrum_word from, to, sp; } known[ KNOWN_LOOPS ];
-  int known_next;
   int have_pass;
   unsigned long long last_pass;         /* when it last went round */
-  libspectrum_dword last_pass_frame;
   int frame_passes;                     /* this frame */
-  int window_passes, window_short;      /* this window, and how many short */
+  int window_short;                     /* short passes this window */
   int window_sparse;                    /* frames this window with < 2 */
   /* Most of its passes are shorter than a frame: the game waits round it
      for the interrupt (this window or last; and ever, since it was locked) */
@@ -340,8 +307,6 @@ static struct {
   int fixed;
   int locked_windows;
   int fixed_rate;               /* the target rate when it was fixed */
-  int stopped_windows;          /* windows running the main loop hasn't gone
-                                   round */
 } automode;
 
 /* Trace output */
@@ -378,14 +343,6 @@ frames_per_second( void )
   return (double)machine_current->timings.processor_speed / frame_tstates();
 }
 
-/* Are these two stack levels close enough to count as the same? */
-static int
-sp_near( libspectrum_word sp, libspectrum_word level )
-{
-  int d = (int)sp - (int)level;
-  return d >= -LOOP_SP_SLACK && d <= LOOP_SP_SLACK;
-}
-
 /* The upper median of n values (n <= UPDATE_HISTORY) */
 static double
 median( const double *values, int n )
@@ -405,7 +362,7 @@ median( const double *values, int n )
 static void
 game_speed_reset( void )
 {
-  memset( &detect, 0, sizeof( detect ) );
+  loop_detect_reset( &detector );
   memset( &mainloop, 0, sizeof( mainloop ) );
   memset( &elastic, 0, sizeof( elastic ) );
   elastic.irqs_seen = z80_interrupts_taken;
@@ -416,7 +373,6 @@ game_speed_reset( void )
   automode.governor = 1;
   automode.windows = 0;
   automode.fixed = automode.locked_windows = automode.fixed_rate = 0;
-  automode.stopped_windows = 0;
   memset( &trace, 0, sizeof( trace ) );
   trace.last_screen_writes = spectrum_screen_writes;
   trace.last_irqs = z80_interrupts_taken;
@@ -517,8 +473,9 @@ game_waits( void )
 static int
 elastic_loop_mode( void )
 {
-  return mainloop.locked && mainloop.waiter && mainloop.have_pass &&
-         frames_since_reset - mainloop.last_pass_frame <= 25;
+  return loop_detect_locked( &detector, NULL ) && mainloop.waiter &&
+         mainloop.have_pass &&
+         frames_since_reset - loop_detect_last_pass_frame( &detector ) <= 25;
 }
 
 /* Is the game mid-update: has the current pass lasted more than a frame? */
@@ -732,7 +689,7 @@ governor_next_frame_length( libspectrum_dword limit )
 {
   double idle, elapsed, len;
 
-  if( !mainloop.locked || !governor_active() ) {
+  if( !loop_detect_locked( &detector, NULL ) || !governor_active() ) {
     gov.boost = 1.0;
     return 0;
   }
@@ -762,34 +719,13 @@ governor_next_frame_length( libspectrum_dword limit )
 
 /* --- The main loop ------------------------------------------------------- */
 
+/* The detector has locked onto a new main loop */
 static void
-mainloop_lock( libspectrum_word from, libspectrum_word to,
-               libspectrum_word sp )
+mainloop_locked( void )
 {
-  int i;
-
-  for( i = 0; i < KNOWN_LOOPS; i++ )
-    if( mainloop.known[ i ].used && mainloop.known[ i ].from == from &&
-        mainloop.known[ i ].to == to && mainloop.known[ i ].sp == sp )
-      break;
-  if( i == KNOWN_LOOPS ) {
-    mainloop.known[ mainloop.known_next ].used = 1;
-    mainloop.known[ mainloop.known_next ].from = from;
-    mainloop.known[ mainloop.known_next ].to = to;
-    mainloop.known[ mainloop.known_next ].sp = sp;
-    mainloop.known_next = ( mainloop.known_next + 1 ) % KNOWN_LOOPS;
-  }
-
-  if( mainloop.locked && from == mainloop.from && to == mainloop.to &&
-      sp == mainloop.sp ) return;
-
-  mainloop.locked = 1;
-  mainloop.from = from; mainloop.to = to; mainloop.sp = sp;
-  automode.stopped_windows = 0;
   mainloop.have_pass = 0;
   mainloop.waiter = 0;
   mainloop.update_next = mainloop.update_count = 0;
-  mainloop.last_pass_frame = frames_since_reset;
 
   /* Without dynamic game speed, keep the boost (and the way the governor is
      paced, once that's fixed) until the new loop's passes say otherwise */
@@ -823,59 +759,26 @@ mainloop_pass( void )
     }
   }
   mainloop.frame_passes++;
-  mainloop.window_passes++;
   mainloop.last_pass = now;
-  mainloop.last_pass_frame = frames_since_reset;
   mainloop.have_pass = 1;
 
   if( !gov.input_paced ) governor_pass();
 }
 
-/* Is this loop outside the locked one: at a shallower stack level, or
-   around it at the same level? */
-static int
-loop_outside_lock( libspectrum_word from, libspectrum_word to,
-                   libspectrum_word sp )
-{
-  if( sp_near( sp, mainloop.sp ) )
-    return to <= mainloop.to && mainloop.from <= from;
-  return sp > mainloop.sp;
-}
-
-/* A jump that isn't the main loop's: if it's a loop we've locked onto
-   before, going round again while the current one has stopped (back in play
-   after a game-over screen, say), switch straight back to it rather than
-   wait two seconds for the detector to find it again. Not to one deeper in
-   the stack than the current loop, though: that's more likely something the
-   game is doing inside its main loop, which the detector once mistook for
-   it */
+/* The detector has moved the lock back to a main loop it held before,
+   which has just gone round */
 static void
-mainloop_check_known( libspectrum_word from, libspectrum_word to,
-                      libspectrum_word sp )
+mainloop_back( void )
 {
-  int i;
+  struct loop_detect_loop loop;
 
-  if( !mainloop.locked ||
-      frames_since_reset - mainloop.last_pass_frame <= 10 ||
-      ( sp < mainloop.sp && !sp_near( sp, mainloop.sp ) ) ) return;
-
-  /* With the way of pacing fixed, hold on to the main loop for longer,
-     unless this one is around it (the main loop we had was one inside the
-     game's real one) */
-  if( automode.fixed &&
-      automode.stopped_windows < FIXED_LOOP_STOPPED_WINDOWS &&
-      !loop_outside_lock( from, to, sp ) ) return;
-
-  for( i = 0; i < KNOWN_LOOPS; i++ )
-    if( mainloop.known[ i ].used && mainloop.known[ i ].from == from &&
-        mainloop.known[ i ].to == to && mainloop.known[ i ].sp == sp ) {
-      mainloop_lock( from, to, sp );
-      if( loop_trace )
-        fprintf( loop_trace, "%lu back to known loop %04x-%04x sp=%04x\n",
-                 (unsigned long)frames_since_reset, to, from, (unsigned)sp );
-      mainloop_pass();
-      return;
-    }
+  loop_detect_locked( &detector, &loop );
+  mainloop_locked();
+  if( loop_trace )
+    fprintf( loop_trace, "%lu back to known loop %04x-%04x sp=%04x\n",
+             (unsigned long)frames_since_reset, loop.to, loop.from,
+             (unsigned)loop.sp );
+  mainloop_pass();
 }
 
 /* --- The CPU hooks ------------------------------------------------------- */
@@ -885,71 +788,19 @@ mainloop_check_known( libspectrum_word from, libspectrum_word to,
 void
 spectrum_loop_call( libspectrum_word sp )
 {
-  libspectrum_word depth = sp - 1;
-
-  if( !detect.have_call_top || depth > detect.call_top ) {
-    detect.call_top = depth;
-    detect.have_call_top = 1;
-  }
+  loop_detect_call( &detector, sp );
 }
 
-/* A backward jump has been taken.
-
-   A game's main loop is the outermost loop in its code: it calls everything
-   else and nothing calls it, so it runs at the shallowest stack depth. Each
-   time round, it takes a backward jump to its start. So we record every
-   backward jump with the shallowest stack depth it was taken at, and once a
-   window pick, from the jumps at the shallowest depth, the one whose address
-   range encloses the most others (inner loops, wait loops). */
+/* A backward jump has been taken: the loop detector looks for the main loop
+   among these (see loop_detect.c), and says when it goes round */
 void
 spectrum_loop_jump( libspectrum_word from, libspectrum_word to )
 {
-  libspectrum_word sp = z80.sp.w;
-  /* SP - 1 so that SP = 0 (stack at the very top of RAM) counts as the
-     shallowest */
-  libspectrum_word depth = sp - 1;
-  unsigned i, n;
-
-  if( mainloop.locked && from == mainloop.from && to == mainloop.to &&
-      sp == mainloop.sp )
-    mainloop_pass();
-  else
-    mainloop_check_known( from, to, sp );
-
-  /* Ignore jumps while the stack is pointed into screen memory: that's a
-     game drawing with PUSH, not a real stack */
-  if( sp >= 0x4000 && sp < 0x5b00 ) return;
-
-  /* ...or anywhere above the real stack, as found from CALLs */
-  if( detect.have_call_top || detect.have_call_top_last ) {
-    libspectrum_word top = detect.call_top;
-    if( !detect.have_call_top ||
-        ( detect.have_call_top_last && detect.call_top_last > top ) )
-      top = detect.call_top_last;
-    if( depth > top + 2 ) return;
-  }
-
-  i = ( ( from * 31u ) ^ to ) & ( LOOP_TABLE_SIZE - 1 );
-  for( n = 0; n < LOOP_TABLE_SIZE;
-       n++, i = ( i + 1 ) & ( LOOP_TABLE_SIZE - 1 ) ) {
-    struct loop_jump *j = &detect.table[ i ];
-
-    if( !j->used ) {
-      if( detect.used >= LOOP_TABLE_SIZE * 3 / 4 ) return;
-      j->used = 1; j->from = from; j->to = to;
-      j->top_depth = depth; j->top_count = 1;
-      detect.used++;
-      return;
-    }
-
-    if( j->from == from && j->to == to ) {
-      if( depth > j->top_depth ) {
-        j->top_depth = depth; j->top_count = 1;
-      } else if( depth == j->top_depth ) {
-        j->top_count++;
-      }
-      return;
-    }
+  switch( loop_detect_jump( &detector, from, to, z80.sp.w,
+                            frames_since_reset ) ) {
+  case LOOP_DETECT_PASS: mainloop_pass(); break;
+  case LOOP_DETECT_BACK: mainloop_back(); break;
+  case LOOP_DETECT_NONE: break;
   }
 }
 
@@ -989,7 +840,8 @@ input_scan( unsigned long long now )
 
   if( !burst ) return;
   input.window_bursts++;
-  if( mainloop.locked && gov.input_paced ) governor_pass();
+  if( loop_detect_locked( &detector, NULL ) && gov.input_paced )
+    governor_pass();
 }
 
 /* The CPU has read a port */
@@ -1051,68 +903,17 @@ spectrum_beeper_toggle( void )
 
 /* --- Once a window: the decisions ---------------------------------------- */
 
-static int
-loop_encloses( const struct loop_jump *outer, const struct loop_jump *inner )
-{
-  return outer->to <= inner->to && inner->from <= outer->from;
-}
-
-/* The best three candidates for the main loop this window, from the jumps at
-   the shallowest stack level: the more other jumps a loop encloses the
-   better, ties going to the wider loop */
-static int
-detect_candidates( struct loop_jump *cand[ 3 ], libspectrum_word *top_ptr )
-{
-  int score[ 3 ] = { -1, -1, -1 };
-  libspectrum_word top = 0;
-  int i, k, c, ncand = 0;
-
-  cand[ 0 ] = cand[ 1 ] = cand[ 2 ] = NULL;
-
-  for( i = 0; i < LOOP_TABLE_SIZE; i++ )
-    if( detect.table[ i ].used && detect.table[ i ].top_depth > top )
-      top = detect.table[ i ].top_depth;
-
-  for( i = 0; i < LOOP_TABLE_SIZE; i++ ) {
-    struct loop_jump *a = &detect.table[ i ];
-    int s = 0;
-
-    if( !a->used || a->top_depth != top ) continue;
-    ncand++;
-
-    for( k = 0; k < LOOP_TABLE_SIZE; k++ ) {
-      struct loop_jump *b = &detect.table[ k ];
-      if( b != a && b->used && b->top_depth == top && loop_encloses( a, b ) )
-        s++;
-    }
-
-    for( c = 0; c < 3; c++ ) {
-      if( s > score[ c ] ||
-          ( s == score[ c ] &&
-            ( a->from - a->to ) > ( cand[ c ]->from - cand[ c ]->to ) ) ) {
-        for( k = 2; k > c; k-- ) {
-          cand[ k ] = cand[ k - 1 ]; score[ k ] = score[ k - 1 ];
-        }
-        cand[ c ] = a; score[ c ] = s;
-        break;
-      }
-    }
-  }
-
-  *top_ptr = top;
-  return ncand;
-}
-
 /* Should the governor be paced by bursts of keyboard reads? Yes if the
    main loop went round at least twice in every frame (so it isn't the
    game's frame), and the reads came in bursts well apart */
 static void
-decide_input_pacing( void )
+decide_input_pacing( const struct loop_detect_window *w )
 {
-  int want = mainloop.locked && mainloop.window_sparse == 0 &&
+  int want = loop_detect_locked( &detector, NULL ) &&
+             mainloop.window_sparse == 0 &&
              input.window_bursts >= 2 &&
-             input.window_bursts * 2 <= detect.frames &&
-             input.window_bursts * 8 <= mainloop.window_passes;
+             input.window_bursts * 2 <= w->frames &&
+             input.window_bursts * 8 <= w->passes;
 
   if( settle( &gov.input_paced, want, &gov.pace_windows ) ) {
     governor_restart();
@@ -1128,10 +929,10 @@ decide_input_pacing( void )
    frames apart on average? Then each burst starts an update (most games
    read the keys once an update, at the start) */
 static void
-decide_key_pacing( void )
+decide_key_pacing( const struct loop_detect_window *w )
 {
   int want = elastic.window_bursts >= 5 &&
-             elastic.window_bursts * 2 <= detect.frames &&
+             elastic.window_bursts * 2 <= w->frames &&
              elastic.window_scans <= 3 * elastic.window_bursts;
 
   elastic.window_scans = elastic.window_bursts = 0;
@@ -1148,11 +949,11 @@ decide_key_pacing( void )
    skips work now and then (a 3D game with nothing to redraw) makes the odd
    one */
 static void
-decide_waits( void )
+decide_waits( const struct loop_detect_window *w )
 {
   mainloop.waits_last = mainloop.waits;
   mainloop.waits = mainloop.window_short >= 2 &&
-                   mainloop.window_short * 4 >= mainloop.window_passes;
+                   mainloop.window_short * 4 >= w->passes;
   if( mainloop.waits ) mainloop.waiter = elastic.loop_waiter = 1;
 }
 
@@ -1169,49 +970,49 @@ decide_mode( void )
 }
 
 static void
-trace_window( struct loop_jump *cand[ 3 ], int ncand, libspectrum_word top,
-              int same )
+trace_window( const struct loop_detect_window *w )
 {
-  double per_second = frames_per_second() / detect.frames;
+  double per_second = frames_per_second() / w->frames;
+  struct loop_detect_loop lock;
+  int locked = loop_detect_locked( &detector, &lock );
   int c, best = 0;
 
   if( !loop_trace ) return;
 
-  if( !cand[ 0 ] ) {
+  if( !w->nbest ) {
     fprintf( loop_trace, "%lu none halted=%d/%d\n",
-             (unsigned long)frames_since_reset, detect.halted, detect.frames );
+             (unsigned long)frames_since_reset, w->halted, w->frames );
     return;
   }
 
   fprintf( loop_trace, "%lu loop %04x-%04x %5.1f/s sp=%04x %s halted=%d/%d"
            " cands=%d |",
-           (unsigned long)frames_since_reset, cand[ 0 ]->to, cand[ 0 ]->from,
-           cand[ 0 ]->top_count * per_second,
-           (unsigned)( ( top + 1 ) & 0xffff ), same ? "same" : "NEW ",
-           detect.halted, detect.frames, ncand );
-  for( c = 1; c < 3; c++ )
-    if( cand[ c ] )
-      fprintf( loop_trace, " %04x-%04x %.1f/s", cand[ c ]->to,
-               cand[ c ]->from, cand[ c ]->top_count * per_second );
+           (unsigned long)frames_since_reset, w->best[ 0 ].to,
+           w->best[ 0 ].from, w->best[ 0 ].count * per_second,
+           (unsigned)w->sp, w->same ? "same" : "NEW ",
+           w->halted, w->frames, w->ncand );
+  for( c = 1; c < w->nbest; c++ )
+    fprintf( loop_trace, " %04x-%04x %.1f/s", w->best[ c ].to,
+             w->best[ c ].from, w->best[ c ].count * per_second );
   if( target_rate() ) {
     fprintf( loop_trace, " || auto: %s%s%s",
              use_governor() ? "governor" : "elastic frames",
              !use_governor() && elastic.key_paced ? " (by keys)" : "",
              automode.fixed ? " (fixed)" : "" );
-    if( use_governor() && mainloop.locked )
+    if( use_governor() && locked )
       fprintf( loop_trace, " || gov %04x-%04x%s target %d/s got %.1f/s"
-               " boost %.2f", mainloop.to, mainloop.from,
+               " boost %.2f", lock.to, lock.from,
                gov.input_paced ? " (by keys)" : "", target_rate(),
                trace.window_gov_passes * per_second,
-               trace.window_boost / detect.frames );
+               trace.window_boost / w->frames );
     else if( use_governor() )
       fprintf( loop_trace, " || gov not locked yet" );
   }
   fprintf( loop_trace, "\n" );
 
-  trace.pass[ detect.frames ] = trace.scrn[ detect.frames ] = '\0';
-  trace.irq[ detect.frames ] = trace.len[ detect.frames ] = '\0';
-  trace.keys[ detect.frames ] = '\0';
+  trace.pass[ w->frames ] = trace.scrn[ w->frames ] = '\0';
+  trace.irq[ w->frames ] = trace.len[ w->frames ] = '\0';
+  trace.keys[ w->frames ] = '\0';
   fprintf( loop_trace, "    pass %s\n    scrn %s\n    irq  %s\n"
            "    len  %s\n    keys %s", trace.pass, trace.scrn, trace.irq,
            trace.len, trace.keys );
@@ -1222,63 +1023,21 @@ trace_window( struct loop_jump *cand[ 3 ], int ncand, libspectrum_word top,
              trace.window_scans * per_second, trace.places[ best ].pc,
              trace.places[ best ].count );
   fprintf( loop_trace, "\n" );
-  if( mainloop.locked )
+  if( locked )
     fprintf( loop_trace, "    lock %04x-%04x sp=%04x: short passes %d/%d%s,"
              " beeper %.0f%%\n",
-             mainloop.to, mainloop.from, (unsigned)mainloop.sp,
-             mainloop.window_short, mainloop.window_passes,
+             lock.to, lock.from, (unsigned)lock.sp,
+             mainloop.window_short, w->passes,
              mainloop.waits ? " (waits)" : "",
              trace.window_tstates ?
                100 * trace.window_beep / trace.window_tstates : 0.0 );
 }
 
-/* May the lock move to this window's winner? Freely if the locked loop
-   has stopped; but while it's still going round, only to a loop outside it
-   (at a shallower stack level, or around it at the same level) that itself
-   goes round often enough to be a main loop (not, say, a jump back to the
-   start once a level) */
-static int
-lock_may_move( const struct loop_jump *cand, libspectrum_word sp_level )
-{
-  if( !mainloop.locked ) return 1;
-
-  /* With the way of pacing fixed, a pause in the main loop (a new room
-     being drawn) doesn't make some other loop the main one, unless it goes
-     on for long enough to be a different part of the game */
-  if( !mainloop.window_passes ) {
-    if( !automode.fixed ||
-        automode.stopped_windows >= FIXED_LOOP_STOPPED_WINDOWS ) return 1;
-  }
-
-  if( cand->top_count < LOOP_MIN_OUTER ) return 0;
-  return loop_outside_lock( cand->from, cand->to, sp_level );
-}
-
+/* A loop detector window has ended: decide how to pace the game */
 static void
-window_end( void )
+window_end( const struct loop_detect_window *w )
 {
-  struct loop_jump *cand[ 3 ];
-  libspectrum_word top;
-  int ncand = detect_candidates( cand, &top );
-  int same = 0;
-
-  if( mainloop.locked && !mainloop.window_passes )
-    automode.stopped_windows++;
-  else
-    automode.stopped_windows = 0;
-
-  /* Lock onto the main loop when the same loop, at the same stack level,
-     wins two windows running (a stack being used for drawing moves about)
-     and it's in RAM (not a ROM loop such as BASIC's) */
-  if( cand[ 0 ] ) {
-    libspectrum_word sp_level = ( top + 1 ) & 0xffff;
-    same = cand[ 0 ]->to == detect.last_to &&
-           cand[ 0 ]->from == detect.last_from;
-    if( same && sp_near( sp_level, detect.last_sp ) &&
-        cand[ 0 ]->to >= 0x4000 && lock_may_move( cand[ 0 ], sp_level ) )
-      mainloop_lock( cand[ 0 ]->from, cand[ 0 ]->to, sp_level );
-    detect.last_sp = sp_level;
-  }
+  if( w->lock_moved ) mainloop_locked();
 
   /* Without dynamic game speed, the way of pacing the game is fixed once
      the main loop has been locked long enough for it to be decided, with no
@@ -1290,15 +1049,15 @@ window_end( void )
 
   if( automode.fixed ) {
     elastic.window_scans = elastic.window_bursts = 0;
-    decide_waits();
+    decide_waits( w );
   } else {
-    decide_input_pacing();
-    decide_key_pacing();
-    decide_waits();
+    decide_input_pacing( w );
+    decide_key_pacing( w );
+    decide_waits( w );
     if( target_rate() ) decide_mode();
   }
 
-  if( !dynamic() && !automode.fixed && mainloop.locked &&
+  if( !dynamic() && !automode.fixed && loop_detect_locked( &detector, NULL ) &&
       ++automode.locked_windows >= KEY_MODE_SETTLE_WINDOWS &&
       !automode.windows && !gov.pace_windows && !elastic.key_windows ) {
     automode.fixed = 1;
@@ -1313,22 +1072,14 @@ window_end( void )
                                        "elastic frames" ) );
   }
 
-  trace_window( cand, ncand, top, same );
+  /* With the way of pacing fixed, the detector holds on to the main loop
+     through pauses (a new room being drawn) */
+  loop_detect_hold( &detector, automode.fixed );
 
-  /* Two windows running means adjacent ones: a window with no winner
-     forgets the last one. 0 can't match, as a winner's jump goes backward */
-  detect.last_to = cand[ 0 ] ? cand[ 0 ]->to : 0;
-  detect.last_from = cand[ 0 ] ? cand[ 0 ]->from : 0;
+  trace_window( w );
 
   /* Start the next window */
-  memset( detect.table, 0, sizeof( detect.table ) );
-  detect.used = 0;
-  detect.halted_last = detect.halted;
-  detect.frames = detect.halted = 0;
-  detect.call_top_last = detect.call_top;
-  detect.have_call_top_last = detect.have_call_top;
-  detect.have_call_top = 0;
-  mainloop.window_passes = mainloop.window_short = mainloop.window_sparse = 0;
+  mainloop.window_short = mainloop.window_sparse = 0;
   input.window_bursts = 0;
   trace.window_gov_passes = trace.window_scans = 0;
   trace.window_boost = trace.window_tstates = trace.window_beep = 0;
@@ -1397,7 +1148,8 @@ safety_net( int halted, int hit_limit )
 static void
 loop_frame_ended( int halted, libspectrum_dword length )
 {
-  int i = detect.frames;
+  struct loop_detect_window window;
+  int i = loop_detect_window_frame( &detector );
 
   if( i < WINDOW_FRAMES ) {
     libspectrum_dword scr = spectrum_screen_writes - trace.last_screen_writes;
@@ -1425,9 +1177,9 @@ loop_frame_ended( int halted, libspectrum_dword length )
   if( mainloop.frame_passes < 2 ) mainloop.window_sparse++;
   mainloop.frame_passes = 0;
 
-  detect.frames++;
-  if( halted ) detect.halted++;
-  if( detect.frames >= WINDOW_FRAMES ) window_end();
+  if( loop_detect_frame_end( &detector, halted, frames_since_reset,
+                             &window ) )
+    window_end( &window );
 }
 
 static void
@@ -1477,9 +1229,50 @@ spectrum_frame_governed_length( void )
    The state is this build's memory layout of the structures above (they
    hold no pointers), along with the counters their times and frame numbers
    are measured against. A state from a different build is told apart by
-   its version and size, and ignored. */
+   its version and size, and ignored.
+
+   The loop detector, the main loop and automatic mode are kept in the
+   layout they had in 1.10.1-smooth.1, before the loop detector became a
+   module of its own (loop_detect.c), so that states move freely between
+   that release and this one. */
 
 #define GAME_SPEED_STATE_VERSION 2
+
+/* Version 2's loop detector, main loop and automatic mode */
+struct game_speed_state_detect {
+  struct loop_detect_jump table[ LOOP_DETECT_TABLE_SIZE ];
+  int used;
+  int frames, halted, halted_last;
+  libspectrum_word last_to, last_from, last_sp;
+  libspectrum_word call_top, call_top_last;
+  int have_call_top, have_call_top_last;
+};
+
+struct game_speed_state_mainloop {
+  int locked;
+  libspectrum_word from, to, sp;
+  struct { int used; libspectrum_word from, to, sp; }
+    known[ LOOP_DETECT_KNOWN_LOOPS ];
+  int known_next;
+  int have_pass;
+  unsigned long long last_pass;
+  libspectrum_dword last_pass_frame;
+  int frame_passes;
+  int window_passes, window_short;
+  int window_sparse;
+  int waits, waits_last, waiter;
+  double updates[ UPDATE_HISTORY ];
+  int update_next, update_count;
+};
+
+struct game_speed_state_automode {
+  int governor;
+  int windows;
+  int fixed;
+  int locked_windows;
+  int fixed_rate;
+  int stopped_windows;
+};
 
 struct game_speed_state {
   libspectrum_dword version, size;
@@ -1487,15 +1280,126 @@ struct game_speed_state {
   libspectrum_dword frames_since_reset;
   libspectrum_dword cpu_writes, screen_writes, interrupts_taken;
   int loop_detect_active;
-  __typeof__( detect ) detect;
-  __typeof__( mainloop ) mainloop;
+  struct game_speed_state_detect detect;
+  struct game_speed_state_mainloop mainloop;
   __typeof__( elastic ) elastic;
   __typeof__( gov ) gov;
   __typeof__( input ) input;
   __typeof__( beeper ) beeper;
-  __typeof__( automode ) automode;
+  struct game_speed_state_automode automode;
   __typeof__( trace ) trace;
 };
+
+/* The detector, main loop and automatic mode into version 2's layout */
+static void
+game_speed_state_put( struct game_speed_state *state )
+{
+  struct game_speed_state_detect *sd = &state->detect;
+  struct game_speed_state_mainloop *sm = &state->mainloop;
+  const struct loop_detector *d = &detector;
+  int i;
+
+  memcpy( sd->table, d->table, sizeof( sd->table ) );
+  sd->used = d->used;
+  sd->frames = d->frames;
+  sd->halted = d->halted;
+  sd->halted_last = d->halted_last;
+  sd->last_to = d->last_to;
+  sd->last_from = d->last_from;
+  sd->last_sp = d->last_sp;
+  sd->call_top = d->call_top;
+  sd->call_top_last = d->call_top_last;
+  sd->have_call_top = d->have_call_top;
+  sd->have_call_top_last = d->have_call_top_last;
+
+  sm->locked = d->locked;
+  sm->from = d->from;
+  sm->to = d->to;
+  sm->sp = d->sp;
+  for( i = 0; i < LOOP_DETECT_KNOWN_LOOPS; i++ ) {
+    sm->known[ i ].used = d->known[ i ].used;
+    sm->known[ i ].from = d->known[ i ].from;
+    sm->known[ i ].to = d->known[ i ].to;
+    sm->known[ i ].sp = d->known[ i ].sp;
+  }
+  sm->known_next = d->known_next;
+  sm->have_pass = mainloop.have_pass;
+  sm->last_pass = mainloop.last_pass;
+  sm->last_pass_frame = d->last_pass_frame;
+  sm->frame_passes = mainloop.frame_passes;
+  sm->window_passes = d->window_passes;
+  sm->window_short = mainloop.window_short;
+  sm->window_sparse = mainloop.window_sparse;
+  sm->waits = mainloop.waits;
+  sm->waits_last = mainloop.waits_last;
+  sm->waiter = mainloop.waiter;
+  memcpy( sm->updates, mainloop.updates, sizeof( sm->updates ) );
+  sm->update_next = mainloop.update_next;
+  sm->update_count = mainloop.update_count;
+
+  state->automode.governor = automode.governor;
+  state->automode.windows = automode.windows;
+  state->automode.fixed = automode.fixed;
+  state->automode.locked_windows = automode.locked_windows;
+  state->automode.fixed_rate = automode.fixed_rate;
+  state->automode.stopped_windows = d->stopped_windows;
+}
+
+/* ...and back */
+static void
+game_speed_state_get( const struct game_speed_state *state )
+{
+  const struct game_speed_state_detect *sd = &state->detect;
+  const struct game_speed_state_mainloop *sm = &state->mainloop;
+  struct loop_detector *d = &detector;
+  int i;
+
+  memcpy( d->table, sd->table, sizeof( d->table ) );
+  d->used = sd->used;
+  d->frames = sd->frames;
+  d->halted = sd->halted;
+  d->halted_last = sd->halted_last;
+  d->last_to = sd->last_to;
+  d->last_from = sd->last_from;
+  d->last_sp = sd->last_sp;
+  d->call_top = sd->call_top;
+  d->call_top_last = sd->call_top_last;
+  d->have_call_top = sd->have_call_top;
+  d->have_call_top_last = sd->have_call_top_last;
+
+  d->locked = sm->locked;
+  d->from = sm->from;
+  d->to = sm->to;
+  d->sp = sm->sp;
+  for( i = 0; i < LOOP_DETECT_KNOWN_LOOPS; i++ ) {
+    d->known[ i ].used = sm->known[ i ].used;
+    d->known[ i ].from = sm->known[ i ].from;
+    d->known[ i ].to = sm->known[ i ].to;
+    d->known[ i ].sp = sm->known[ i ].sp;
+  }
+  d->known_next = sm->known_next;
+  mainloop.have_pass = sm->have_pass;
+  mainloop.last_pass = sm->last_pass;
+  d->last_pass_frame = sm->last_pass_frame;
+  mainloop.frame_passes = sm->frame_passes;
+  d->window_passes = sm->window_passes;
+  mainloop.window_short = sm->window_short;
+  mainloop.window_sparse = sm->window_sparse;
+  mainloop.waits = sm->waits;
+  mainloop.waits_last = sm->waits_last;
+  mainloop.waiter = sm->waiter;
+  memcpy( mainloop.updates, sm->updates, sizeof( mainloop.updates ) );
+  mainloop.update_next = sm->update_next;
+  mainloop.update_count = sm->update_count;
+
+  automode.governor = state->automode.governor;
+  automode.windows = state->automode.windows;
+  automode.fixed = state->automode.fixed;
+  automode.locked_windows = state->automode.locked_windows;
+  automode.fixed_rate = state->automode.fixed_rate;
+  d->stopped_windows = state->automode.stopped_windows;
+  d->hold = automode.fixed;
+}
 
 size_t
 spectrum_game_speed_state_size( void )
@@ -1517,13 +1421,11 @@ spectrum_game_speed_state_save( void *buffer )
   state.screen_writes = spectrum_screen_writes;
   state.interrupts_taken = z80_interrupts_taken;
   state.loop_detect_active = spectrum_loop_detect_active;
-  state.detect = detect;
-  state.mainloop = mainloop;
+  game_speed_state_put( &state );
   state.elastic = elastic;
   state.gov = gov;
   state.input = input;
   state.beeper = beeper;
-  state.automode = automode;
   state.trace = trace;
 
   /* The buffer is somewhere inside the frontend's state, with no particular
@@ -1549,13 +1451,11 @@ spectrum_game_speed_state_restore( const void *buffer, size_t length )
   spectrum_screen_writes = state.screen_writes;
   z80_interrupts_taken = state.interrupts_taken;
   spectrum_loop_detect_active = state.loop_detect_active;
-  detect = state.detect;
-  mainloop = state.mainloop;
+  game_speed_state_get( &state );
   elastic = state.elastic;
   gov = state.gov;
   input = state.input;
   beeper = state.beeper;
-  automode = state.automode;
   trace = state.trace;
 
   /* States are saved between frames, so nothing is being stretched; but a
@@ -1570,387 +1470,6 @@ spectrum_game_speed_state_restore( const void *buffer, size_t length )
   }
 
   return 0;
-}
-
-/* Per-game Game Speed settings.
-
-   Games are recognised by a fingerprint of the file loaded (so renaming or
-   moving it doesn't matter), and their settings kept in a small text file
-   next to Fuse's own configuration, one line per game:
-
-     <fingerprint> <target frame rate>[s] <file name>
-
-   where the "s" (for static) marks a game with dynamic game speed off.
-   Only games with a target frame rate (game speed on) are listed. The
-   rules:
-
-   - Loading a listed file, by any route, applies its settings.
-   - Loading a snapshot, or opening a file that resets the machine to load
-     it, starts a new game: an unlisted one gets the normal settings.
-   - Inserting an unlisted tape or disk without a reset (side 2, a data
-     tape) keeps the current settings, unless the machine has been reset
-     since the current game was last played: then it's a new game.
-   - A reset ends a game that came from a snapshot (its contents are gone);
-     a game on tape or disk stays current while that media is inserted, so
-     resetting and loading it again keeps its settings.
-   - Changing Options -> Game Speed while a game is current saves it for
-     that game (or removes it, if game speed is now off).
-   - Saving a snapshot with game speed on lists the snapshot too.
-
-   The normal settings are kept aside while a game's are in use, and put
-   back for any write of Fuse's configuration, so a game's settings never
-   become the defaults. */
-
-#define GAMESPEED_FILE_NAME "fuse-gamespeed.cfg"
-#define GAMESPEED_NAME_LENGTH 256
-
-typedef struct gamespeed_entry {
-  char fingerprint[ 17 ];
-  int fps;
-  int dynamic;                          /* dynamic game speed */
-  char name[ GAMESPEED_NAME_LENGTH ];
-} gamespeed_entry;
-
-static gamespeed_entry *gamespeed_entries = NULL;
-static size_t gamespeed_count = 0, gamespeed_allocated = 0;
-static int gamespeed_loaded = 0;
-
-static int gamespeed_game_active = 0;
-static int gamespeed_game_from_snapshot = 0;
-static int gamespeed_reset_pending = 0;
-static char gamespeed_game_fingerprint[ 17 ];
-static char gamespeed_game_name[ GAMESPEED_NAME_LENGTH ];
-
-static int gamespeed_base_rate = 0;
-static int gamespeed_base_dynamic = 1;
-static int gamespeed_writing = 0, gamespeed_saved_rate;
-static int gamespeed_saved_dynamic;
-
-void
-spectrum_gamespeed_fingerprint( const unsigned char *buffer, size_t length,
-                                char *fingerprint )
-{
-  /* 64-bit FNV-1a */
-  unsigned long long hash = 0xcbf29ce484222325ULL;
-  size_t i;
-
-  for( i = 0; i < length; i++ ) {
-    hash ^= buffer[ i ];
-    hash *= 0x100000001b3ULL;
-  }
-  snprintf( fingerprint, 17, "%016llx", hash );
-}
-
-static const char *
-gamespeed_path( void )
-{
-  static char path[ PATH_MAX ];
-  const char *dir = compat_get_config_path();
-
-  /* No config directory (the libretro core has none: its per-game settings
-     are the frontend's per-game core option overrides) means no per-game
-     settings at all, rather than a file at the root of the current drive */
-  if( !dir || !*dir ) return NULL;
-  snprintf( path, sizeof( path ), "%s" FUSE_DIR_SEP_STR "%s", dir,
-            GAMESPEED_FILE_NAME );
-  return path;
-}
-
-/* Just the file name, without its directory */
-static const char *
-gamespeed_basename( const char *filename )
-{
-  const char *base = filename, *p;
-
-  if( !filename ) return "";
-  for( p = filename; *p; p++ )
-    if( *p == '/' || *p == '\\' ) base = p + 1;
-  return base;
-}
-
-static gamespeed_entry *
-gamespeed_find( const char *fingerprint )
-{
-  size_t i;
-
-  for( i = 0; i < gamespeed_count; i++ )
-    if( !strcmp( gamespeed_entries[ i ].fingerprint, fingerprint ) )
-      return &gamespeed_entries[ i ];
-  return NULL;
-}
-
-static gamespeed_entry *
-gamespeed_add( const char *fingerprint )
-{
-  gamespeed_entry *entry;
-
-  if( gamespeed_count == gamespeed_allocated ) {
-    size_t size = gamespeed_allocated ? 2 * gamespeed_allocated : 32;
-    gamespeed_entry *bigger =
-      realloc( gamespeed_entries, size * sizeof( *bigger ) );
-    if( !bigger ) return NULL;
-    gamespeed_entries = bigger;
-    gamespeed_allocated = size;
-  }
-
-  entry = &gamespeed_entries[ gamespeed_count++ ];
-  memset( entry, 0, sizeof( *entry ) );
-  entry->dynamic = 1;
-  snprintf( entry->fingerprint, sizeof( entry->fingerprint ), "%s",
-            fingerprint );
-  return entry;
-}
-
-static void
-gamespeed_load( void )
-{
-  const char *path;
-  FILE *f;
-  char line[ 512 ];
-
-  if( gamespeed_loaded ) return;
-  gamespeed_loaded = 1;
-
-  path = gamespeed_path(); if( !path ) return;
-  f = fopen( path, "r" );
-  if( !f ) {
-    /* On Windows, gamespeed_save() removes the old file before renaming
-       the new one: if it got no further, the settings are in the new one */
-    char temp[ PATH_MAX + 4 ];
-    snprintf( temp, sizeof( temp ), "%s.tmp", path );
-    f = fopen( temp, "r" ); if( !f ) return;
-  }
-
-  while( fgets( line, sizeof( line ), f ) ) {
-    char fingerprint[ 17 ];
-    int fps, used = 0, dynamic = 1;
-    gamespeed_entry *entry;
-    char *name;
-    size_t n;
-
-    if( line[0] == '#' ) continue;
-    if( sscanf( line, " %16[0-9a-fA-F] %d%n", fingerprint, &fps, &used ) < 2 )
-      continue;
-    /* "s" straight after the rate: dynamic game speed off ("static") */
-    if( line[ used ] == 's' || line[ used ] == 'S' ) { dynamic = 0; used++; }
-    while( line[ used ] == ' ' || line[ used ] == '\t' ) used++;
-    if( strlen( fingerprint ) != 16 || fps <= 0 ) continue;
-
-    entry = gamespeed_find( fingerprint );
-    if( !entry ) entry = gamespeed_add( fingerprint );
-    if( !entry ) break;
-
-    entry->fps = fps;
-    entry->dynamic = dynamic;
-    name = line + used;
-    n = strlen( name );
-    while( n && ( name[ n - 1 ] == '\n' || name[ n - 1 ] == '\r' ) )
-      name[ --n ] = '\0';
-    snprintf( entry->name, sizeof( entry->name ), "%s", name );
-  }
-
-  fclose( f );
-}
-
-/* Write the file under another name and only put it in place of the old
-   one once it's all written, so a full disk or a crash part way through
-   can't lose everyone's settings */
-static void
-gamespeed_save( void )
-{
-  const char *path = gamespeed_path();
-  char temp[ PATH_MAX + 4 ];             /* gamespeed_path() + ".tmp" */
-  FILE *f;
-  size_t i;
-  int error = 0;
-
-  if( !path ) return;
-  snprintf( temp, sizeof( temp ), "%s.tmp", path );
-
-  f = fopen( temp, "w" );
-  if( !f ) {
-    ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
-              temp );
-    return;
-  }
-
-  if( fprintf( f, "# Fuse per-game Game Speed settings: written by Fuse, but"
-                  " you can edit it.\n"
-                  "# <fingerprint of the file> <target frame rate>"
-                  "[s if dynamic game speed is off] <file name>\n" ) < 0 )
-    error = 1;
-  for( i = 0; i < gamespeed_count && !error; i++ )
-    if( fprintf( f, "%s %d%s %s\n", gamespeed_entries[ i ].fingerprint,
-                 gamespeed_entries[ i ].fps,
-                 gamespeed_entries[ i ].dynamic ? "" : "s",
-                 gamespeed_entries[ i ].name ) < 0 )
-      error = 1;
-  if( fclose( f ) ) error = 1;
-
-#if defined WIN32 || defined _WIN32
-  /* Windows' rename() won't replace a file. By here the new file is all
-     written, and gamespeed_load() falls back on it */
-  if( !error ) remove( path );
-#endif
-  if( error || rename( temp, path ) ) {
-    ui_error( UI_ERROR_ERROR, "couldn't write game speed settings to %s",
-              path );
-    remove( temp );
-  }
-}
-
-static void
-gamespeed_remove( const char *fingerprint )
-{
-  gamespeed_entry *entry = gamespeed_find( fingerprint );
-  size_t i;
-
-  if( !entry ) return;
-  i = entry - gamespeed_entries;
-  memmove( &gamespeed_entries[ i ], &gamespeed_entries[ i + 1 ],
-           ( gamespeed_count - i - 1 ) * sizeof( *entry ) );
-  gamespeed_count--;
-}
-
-/* The normal settings, set aside while a game's own are in use */
-static void
-gamespeed_keep_base( void )
-{
-  gamespeed_base_rate = settings_current.game_rate;
-  gamespeed_base_dynamic = settings_current.game_speed_dynamic;
-}
-
-static void
-gamespeed_restore_base( void )
-{
-  settings_current.game_rate = gamespeed_base_rate;
-  settings_current.game_speed_dynamic = gamespeed_base_dynamic;
-}
-
-static void
-gamespeed_become_current( const char *fingerprint, const char *filename,
-                          int snapshot )
-{
-  snprintf( gamespeed_game_fingerprint, sizeof( gamespeed_game_fingerprint ),
-            "%s", fingerprint );
-  snprintf( gamespeed_game_name, sizeof( gamespeed_game_name ), "%s",
-            gamespeed_basename( filename ) );
-  gamespeed_game_active = 1;
-  gamespeed_game_from_snapshot = snapshot;
-  gamespeed_reset_pending = 0;
-}
-
-/* A file has been loaded (<fingerprint> taken before loading, as loading a
-   disk can change its buffer): <resets> if it replaced the machine's state
-   (a snapshot, or a file opened with automatic loading) */
-void
-spectrum_gamespeed_media( const char *fingerprint, const char *filename,
-                          int resets, int snapshot )
-{
-  gamespeed_entry *entry;
-
-  /* Without per-game settings, the settings are left entirely alone: no
-     game ever becomes current, so nothing is set aside or put back */
-  if( !gamespeed_path() ) return;
-
-  gamespeed_load();
-  entry = gamespeed_find( fingerprint );
-
-  if( entry ) {
-    if( !gamespeed_game_active ) gamespeed_keep_base();
-    gamespeed_become_current( fingerprint, filename, snapshot );
-    settings_current.game_rate = entry->fps;
-    settings_current.game_speed_dynamic = entry->dynamic;
-  } else if( resets || !gamespeed_game_active || gamespeed_reset_pending ) {
-    /* A new game we don't know: the normal settings */
-    if( gamespeed_game_active ) gamespeed_restore_base();
-    else gamespeed_keep_base();
-    gamespeed_become_current( fingerprint, filename, snapshot );
-  }
-  /* Otherwise: an unlisted tape or disk inserted mid-game (side 2, a data
-     tape), so carry on with the current game's settings */
-}
-
-/* The machine has been reset */
-static void
-gamespeed_machine_reset( void )
-{
-  if( !gamespeed_game_active ) return;
-
-  if( gamespeed_game_from_snapshot ) {
-    gamespeed_restore_base();
-    gamespeed_game_active = 0;
-  } else {
-    gamespeed_reset_pending = 1;
-  }
-}
-
-/* The tape has started playing: the current game is being played again */
-void
-spectrum_gamespeed_tape_played( void )
-{
-  gamespeed_reset_pending = 0;
-}
-
-/* Options -> Game Speed has been changed */
-void
-spectrum_gamespeed_dialog_done( void )
-{
-  if( !gamespeed_game_active ) return;    /* the normal settings changed */
-
-  gamespeed_load();
-  if( settings_current.game_rate > 0 ) {
-    gamespeed_entry *entry = gamespeed_find( gamespeed_game_fingerprint );
-    if( !entry ) entry = gamespeed_add( gamespeed_game_fingerprint );
-    if( !entry ) return;
-    entry->fps = settings_current.game_rate;
-    entry->dynamic = settings_current.game_speed_dynamic;
-    snprintf( entry->name, sizeof( entry->name ), "%s", gamespeed_game_name );
-  } else {
-    gamespeed_remove( gamespeed_game_fingerprint );
-  }
-  gamespeed_save();
-}
-
-/* A snapshot has been saved: with game speed on, list it too */
-void
-spectrum_gamespeed_snapshot_saved( const unsigned char *buffer, size_t length,
-                                   const char *filename )
-{
-  char fingerprint[ 17 ];
-  gamespeed_entry *entry;
-
-  if( !buffer || settings_current.game_rate <= 0 || !gamespeed_path() )
-    return;
-
-  gamespeed_load();
-  spectrum_gamespeed_fingerprint( buffer, length, fingerprint );
-  entry = gamespeed_find( fingerprint );
-  if( !entry ) entry = gamespeed_add( fingerprint );
-  if( !entry ) return;
-  entry->fps = settings_current.game_rate;
-  entry->dynamic = settings_current.game_speed_dynamic;
-  snprintf( entry->name, sizeof( entry->name ), "%s",
-            gamespeed_basename( filename ) );
-  gamespeed_save();
-}
-
-/* Around a write of Fuse's configuration: put the normal settings in place
-   while a game's own are in use */
-void
-spectrum_gamespeed_config_write( int starting )
-{
-  if( starting ) {
-    gamespeed_writing = gamespeed_game_active;
-    if( !gamespeed_writing ) return;
-    gamespeed_saved_rate = settings_current.game_rate;
-    gamespeed_saved_dynamic = settings_current.game_speed_dynamic;
-    gamespeed_restore_base();
-  } else if( gamespeed_writing ) {
-    settings_current.game_rate = gamespeed_saved_rate;
-    settings_current.game_speed_dynamic = gamespeed_saved_dynamic;
-    gamespeed_writing = 0;
-  }
 }
 
 /* Has the game spent most of this frame playing the beeper? That's a tune,
@@ -2058,8 +1577,9 @@ frame_keep_running( libspectrum_dword now, struct frame_end *end )
   /* A game that waits round its main loop, but isn't going round it now
      (between levels, say, or we've lost track of it), is left alone unless
      it's HALTing: HALT mode would only fast-forward whatever it's doing */
-  if( elastic.loop_waiter && detect.halted < ELASTIC_HALTING &&
-      detect.halted_last < ELASTIC_HALTING ) return 0;
+  if( elastic.loop_waiter &&
+      loop_detect_halted( &detector, 0 ) < ELASTIC_HALTING &&
+      loop_detect_halted( &detector, 1 ) < ELASTIC_HALTING ) return 0;
 
   /* HALT mode: run on until the game HALTs or waits */
   if( !speed_allowed() || elastic.suspended ) {

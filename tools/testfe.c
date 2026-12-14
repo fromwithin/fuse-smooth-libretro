@@ -13,6 +13,10 @@
    -loadat N      save and load state at frame N (up to 16)
    -strip         with -serialtest, blank the last 8 bytes of each state
                   saved in the run-ahead check
+   -loadstate F   load the state in file F before the first frame
+   -savestate F   save state to file F after the run (before -serialtest);
+                  with -loadstate, these check that one core's states load
+                  in another
    -quiet         hide the core's log messages below warnings
 
    Environment: TESTFE_RA=N sets controller device N on both ports;
@@ -41,6 +45,7 @@ static int nvars;
 static int vars_updated;
 static int opt_frame[16], nopts, load_frame[16], nloads;
 static char *opt_kv[16];
+static const char *loadstate, *savestate;
 
 static void set_var(const char *k, const char *v)
 {
@@ -237,6 +242,8 @@ int main(int argc, char **argv)
       else if (!strcmp(argv[i], "-loadat") && i + 1 < argc && nloads < 16)
          load_frame[nloads++] = atoi(argv[++i]);
       else if (!strcmp(argv[i], "-strip")) strip = 1;
+      else if (!strcmp(argv[i], "-loadstate") && i + 1 < argc) loadstate = argv[++i];
+      else if (!strcmp(argv[i], "-savestate") && i + 1 < argc) savestate = argv[++i];
       else if (eq) { *eq = 0; set_var(argv[i], eq + 1); }
       else frames = atoi(argv[i]);
    }
@@ -265,6 +272,19 @@ int main(int argc, char **argv)
       retro_set_controller_port_device(0, atoi(getenv("TESTFE_RA")));
       retro_set_controller_port_device(1, atoi(getenv("TESTFE_RA")));
       vars_updated = 1;
+   }
+
+   if (loadstate)
+   {
+      size_t sz = retro_serialize_size(), got;
+      unsigned char *st = malloc(sz + 1);
+      FILE *sf = fopen(loadstate, "rb");
+      if (!sf) { perror(loadstate); return 1; }
+      got = fread(st, 1, sz + 1, sf);
+      fclose(sf);
+      if (got != sz || !retro_unserialize(st, sz))
+      { printf("LOADSTATE failed (%zu bytes, core wants %zu)\n", got, sz); return 1; }
+      free(st);
    }
 
    {
@@ -312,6 +332,18 @@ int main(int argc, char **argv)
             printf(" rmsL=%.1f rmsR=%.1f rmsL-R=%.1f", sqrt(audio_l / total_audio), sqrt(audio_r / total_audio), sqrt(audio_diff / total_audio));
          printf("\n");
       }
+   }
+
+   if (savestate)
+   {
+      size_t sz = retro_serialize_size();
+      unsigned char *st = malloc(sz);
+      FILE *sf = fopen(savestate, "wb");
+      if (!sf) { perror(savestate); return 1; }
+      if (!retro_serialize(st, sz) || fwrite(st, 1, sz, sf) != sz)
+      { printf("SAVESTATE failed\n"); return 1; }
+      fclose(sf);
+      free(st);
    }
 
    if (serialtest > 0)
