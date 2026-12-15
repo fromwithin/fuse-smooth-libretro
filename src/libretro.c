@@ -21,6 +21,8 @@
 #include <peripherals/disk/didaktik.h>
 #include <peripherals/disk/plusd.h>
 #include <peripherals/if1.h>
+#include <peripherals/joystick.h>
+#include <peripherals/joystick_auto.h>
 #include <peripherals/disk/opus.h>
 #include <peripherals/disk/disciple.h>
 #include <pokefinder/pokemem.h>
@@ -1466,6 +1468,19 @@ static int get_joystick(unsigned device)
    return 0;
 }
 
+// The type a port on Auto Joystick has now
+static int auto_joystick_type(unsigned port)
+{
+   switch (port)
+   {
+      case 0: return settings_current.joystick_1_output;
+      case 1: return settings_current.joystick_2_output;
+      case 2: return settings_current.joystick_keyboard_output;
+   }
+
+   return 0;
+}
+
 #ifdef GIT_VERSION
 static char version[] = PACKAGE_VERSION " " GIT_VERSION;
 #else
@@ -1548,6 +1563,7 @@ void retro_set_environment(retro_environment_t cb)
 
    static const struct retro_controller_description controllers_and_kb[] = {
       { "Core defined Input",  RETRO_DEVICE_AUTO_CFG           },
+      { "Auto Joystick",       RETRO_DEVICE_AUTO_JOYSTICK      },
       { "Cursor Joystick",     RETRO_DEVICE_CURSOR_JOYSTICK    },
       { "Kempston Joystick",   RETRO_DEVICE_KEMPSTON_JOYSTICK  },
       { "Sinclair 1 Joystick", RETRO_DEVICE_SINCLAIR1_JOYSTICK },
@@ -2763,6 +2779,8 @@ void retro_run(void)
       int port;
       for (port = 0; port < MAX_PADS; port++) {
          int joystick_type = get_joystick(input_devices[port]);
+         if (input_devices[port] == RETRO_DEVICE_AUTO_JOYSTICK)
+            joystick_type = auto_joystick_type(port);
          if (joystick_type != 0) {
             char title[80];
             snprintf(title, sizeof(title), "Port %d set as %s joystick", port + 1,
@@ -2771,6 +2789,23 @@ void retro_run(void)
          }
       }
       display_joystick_type = FALSE;
+   }
+
+   // A joystick on auto has changed to the type the game reads
+   if (joystick_auto_changed)
+   {
+      int port;
+      for (port = 0; port < MAX_PADS; port++)
+      {
+         if (joystick_auto_changed & (1 << port))
+         {
+            char title[80];
+            snprintf(title, sizeof(title), "Port %d: %s joystick (auto)",
+               port + 1, libspectrum_joystick_name(auto_joystick_type(port)));
+            Retro_Msg(title);
+         }
+      }
+      joystick_auto_changed = 0;
    }
 
    if (display_emulation_speed == TRUE) {
@@ -3021,8 +3056,17 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
       return;
    }
 
+   // Ports 1 and 2 are Fuse's joysticks 1 and 2, and port 3 its keyboard
+   // joystick (JOYSTICK_KEYBOARD), as for the other joystick types
+   joystick_auto_set(port, device == RETRO_DEVICE_AUTO_JOYSTICK);
+
    switch (device)
    {
+      case RETRO_DEVICE_AUTO_JOYSTICK:
+         if (port < MAX_PADS)
+            input_devices[port] = device;
+         break;
+
       case RETRO_DEVICE_CURSOR_JOYSTICK:
       case RETRO_DEVICE_KEMPSTON_JOYSTICK:
       case RETRO_DEVICE_SINCLAIR1_JOYSTICK:

@@ -29,6 +29,7 @@
 #include "fuse.h"
 #include "infrastructure/startup_manager.h"
 #include "joystick.h"
+#include "joystick_auto.h"
 #include "keyboard.h"
 #include "module.h"
 #include "periph.h"
@@ -65,6 +66,11 @@ static libspectrum_byte kempston_value;
 static libspectrum_byte timex1_value;
 static libspectrum_byte timex2_value;
 static libspectrum_byte fuller_value;
+
+/* Buttons held on joysticks 1 and 2 and the keyboard joystick, as bits by
+   joystick_button, so that joystick_set_type() can let go of them as the
+   old type and press them again as the new one */
+static int held[ 3 ];
 
 /* The names of the joysticks we can emulate. Order must correspond to
    that of joystick.h:joystick_type_t */
@@ -138,6 +144,7 @@ joystick_init( void *context )
   joystick_reset( 0 );
 
   module_register( &joystick_module_info );
+  joystick_auto_init();
   periph_register( PERIPH_TYPE_KEMPSTON, &kempston_strict_periph );
   periph_register( PERIPH_TYPE_KEMPSTON_LOOSE, &kempston_loose_periph );
 
@@ -176,6 +183,11 @@ joystick_press( int which, joystick_button button, int press )
 
   default:
     return 0;
+  }
+
+  if( which >= 0 && which <= JOYSTICK_KEYBOARD ) {
+    if( press ) held[ which ] |= 1 << button;
+    else held[ which ] &= ~( 1 << button );
   }
 
   switch( type ) {
@@ -242,6 +254,32 @@ joystick_press( int which, joystick_button button, int press )
   ui_error( UI_ERROR_ERROR, "%s:joystick_press:unknown joystick type %d",
 	    __FILE__, type );
   fuse_abort();
+}
+
+/* Change joystick <which> (0, 1 or JOYSTICK_KEYBOARD) to <type>, moving
+   any buttons held over to it */
+void
+joystick_set_type( int which, joystick_type_t type )
+{
+  int *output, buttons, b;
+
+  switch( which ) {
+  case 0: output = &settings_current.joystick_1_output; break;
+  case 1: output = &settings_current.joystick_2_output; break;
+  case JOYSTICK_KEYBOARD:
+    output = &settings_current.joystick_keyboard_output; break;
+  default: return;
+  }
+  if( *output == (int)type ) return;
+
+  buttons = held[ which ];
+  for( b = JOYSTICK_BUTTON_LEFT; b <= JOYSTICK_BUTTON_FIRE; b++ )
+    if( buttons & ( 1 << b ) ) joystick_press( which, b, 0 );
+
+  *output = type;
+
+  for( b = JOYSTICK_BUTTON_LEFT; b <= JOYSTICK_BUTTON_FIRE; b++ )
+    if( buttons & ( 1 << b ) ) joystick_press( which, b, 1 );
 }
 
 /* Read functions for specific interfaces */

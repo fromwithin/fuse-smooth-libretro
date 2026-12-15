@@ -105,6 +105,39 @@ In brief:
 - Game speed steps aside while a tape is playing, during RZX playback and in
   the debugger.
 
+## Auto joystick
+
+A joystick set to auto (core: the **Auto Joystick** port device on any
+port; desktop: the Auto joystick type option, for joysticks 1 and 2 and the
+keyboard joystick when its type isn't None, since then its keys type
+letters) takes the type of whichever joystick the game reads, so
+nobody has to know whether a game wants Kempston, Sinclair or Cursor. It's
+a Kempston until the game shows otherwise (joystick 2 is left alone: it
+only changes to Sinclair 2 for a two-player Interface 2 game), and the
+Kempston interface is switched on when it's needed.
+
+- `input_detect.c` (shared, like `loop_detect.c`) is given the ports the CPU
+  reads and the frame ends, and memory to look at. Each window (a second)
+  it counts the frames each source was read in: Kempston (0x1f), Fuller
+  (0x7f, only with the box), and each keyboard half-row. What's read in 10
+  frames or more is read steadily; a menu that polls everything is followed
+  by the game reading only what was chosen, and the choice follows it once
+  two windows in a row agree.
+- Sinclair 1 (keys 6-0), Sinclair 2 (1-5) and Cursor (5-8, 0) share
+  half-rows, so it looks at the code after each IN of 0xeffe or 0xf7fe for
+  tests of single bits (BIT, AND with part of the keys, a carry test after a
+  shift): key 9 tested means Sinclair 1, keys 1-4 Sinclair 2, single keys
+  but neither means Cursor. Code that tests all the keys at once, or stores
+  them for later, says nothing.
+- A game reading six or more half-rows is scanning the keyboard
+  (redefinable keys), and the half-rows say nothing then either. Reads
+  during tape loading, RZX playback, the debugger and TR-DOS (whose disk
+  controller is at 0x1f) are ignored.
+- `peripherals/joystick_auto.c` connects it: `readport()` and the frame end
+  call it while a joystick is on auto, and `joystick_set_type()` changes the
+  type, moving held buttons over. `FUSE_INPUT_TRACE` set to a file name logs
+  each window. `tools/inputdetect.sh` runs its tests.
+
 ## Building
 
 ### Desktop
@@ -156,6 +189,8 @@ work there).
   programs in `tools/testdata/`. Run it against the previous release's core
   after any change.
 - `tools/loopdetect.sh` runs the loop detector's trace tests.
+- `tools/inputdetect.sh` runs the joystick detector's tests (made-up port
+  reads and code through `fuse/input_detect.c`).
 - Setting `FUSE_LOOP_TRACE` and `FUSE_ELASTIC_TRACE` for both cores and
   comparing the logs is a stricter check of game speed decisions than
   `regress.sh`; testfe's `-savestate`/`-loadstate` check that one core's

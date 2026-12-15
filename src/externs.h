@@ -21,6 +21,9 @@
 #define RETRO_DEVICE_TIMEX1_JOYSTICK    RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 4)
 #define RETRO_DEVICE_TIMEX2_JOYSTICK    RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 5)
 #define RETRO_DEVICE_FULLER_JOYSTICK    RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 6)
+// Takes the type of whichever joystick the game reads (see
+// fuse/peripherals/joystick_auto.h)
+#define RETRO_DEVICE_AUTO_JOYSTICK      RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 7)
 
 // The Spectrum had more than one mouse standard (Kempston, AY, AMX); this
 // core only emulates Kempston, so name it explicitly rather than claiming

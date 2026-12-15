@@ -34,6 +34,7 @@
 #include "fuse.h"
 #include "periph.h"
 #include "peripherals/if1.h"
+#include "peripherals/joystick_auto.h"
 #include "peripherals/disk/disciple.h"
 #include "peripherals/multiface.h"
 #include "peripherals/ula.h"
@@ -288,6 +289,7 @@ readport( libspectrum_word port )
   b = readport_internal( port );
 
   if( spectrum_loop_detect_active ) spectrum_input_read( port );
+  if( joystick_auto_active ) joystick_auto_read( port );
 
   /* Very ugly to put this here, but unless anything else needs this
      "writeback" mechanism, no point producing a general framework */
