@@ -104,9 +104,10 @@ change( int which, joystick_type_t type, int running )
   joystick_set_type( which, type );
 }
 
-/* Give joystick <which> the detector's choice, if it has one */
+/* Give joystick <which> the detector's choice, if it has one (<running>
+   as for change()) */
 static void
-apply_choice( int which )
+apply_choice( int which, int running )
 {
   input_detect_type type = choice( which );
 
@@ -114,7 +115,7 @@ apply_choice( int which )
   if( type == INPUT_DETECT_FULLER && !settings_current.fuller ) return;
   if( current( which ) == (int)type ) return;
 
-  change( which, (joystick_type_t)type, 1 );
+  change( which, (joystick_type_t)type, running );
   joystick_auto_changed |= 1 << which;
 }
 
@@ -129,10 +130,11 @@ joystick_auto_set( int which, int auto_on )
   joystick_auto_active = on[ 0 ] || on[ 1 ] || on[ JOYSTICK_KEYBOARD ];
 
   /* Until the detector knows, a Kempston (but joystick 2 is left alone:
-     it only changes for a game on Interface 2 for two players) */
+     it only changes for a game on Interface 2 for two players). This can
+     be called from periph_update(), so it doesn't call that itself */
   if( auto_on ) {
     if( choice( which ) != INPUT_DETECT_NONE )
-      apply_choice( which );
+      apply_choice( which, 0 );
     else if( which != 1 )
       change( which, JOYSTICK_TYPE_KEMPSTON, 0 );
   }
@@ -207,5 +209,5 @@ joystick_auto_frame( void )
 
   if( w.changed )
     for( which = 0; which <= JOYSTICK_KEYBOARD; which++ )
-      if( on[ which ] ) apply_choice( which );
+      if( on[ which ] ) apply_choice( which, 1 );
 }

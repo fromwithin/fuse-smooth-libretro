@@ -42,7 +42,8 @@ extern int joystick_auto_changed;
 void joystick_auto_init( void );
 
 /* Put joystick <which> (0, 1 or JOYSTICK_KEYBOARD) on auto, or take it
-   off */
+   off. If that switches the Kempston interface on, it's added at the next
+   periph_update() */
 void joystick_auto_set( int which, int on );
 int joystick_auto_get( int which );
 

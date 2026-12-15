@@ -109,7 +109,8 @@ In brief:
 
 A joystick set to auto (core: the **Auto Joystick** port device on any
 port; desktop: the Auto joystick type option, for joysticks 1 and 2 and the
-keyboard joystick) takes the type of whichever joystick the game reads, so
+keyboard joystick when its type isn't None, since then its keys type
+letters) takes the type of whichever joystick the game reads, so
 nobody has to know whether a game wants Kempston, Sinclair or Cursor. It's
 a Kempston until the game shows otherwise (joystick 2 is left alone: it
 only changes to Sinclair 2 for a two-player Interface 2 game), and the
